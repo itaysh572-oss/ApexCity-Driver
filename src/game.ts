@@ -2,6 +2,8 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { RouteDriver } from './ai/driver';
 import { findPath, nearestNode, rightLane, routePoints } from './ai/pathfinding';
+import { TrafficSystem, type TrafficHost } from './ai/traffic';
+import { TrafficLights } from './ai/trafficLights';
 import { CameraRig } from './core/cameraRig';
 import { autoPreset, Graphics, type QualityPreset } from './core/graphics';
 import { Input } from './core/input';
@@ -73,6 +75,9 @@ export class Game implements DebugHost {
   private clockEl!: HTMLDivElement;
   freeCam: { pos: THREE.Vector3; look: THREE.Vector3 } | null = null;
   eventQueue!: RAPIER.EventQueue;
+  traffic: TrafficSystem | null = null;
+  lights: TrafficLights | null = null;
+  impactCallbacks: ((c1: RAPIER.Collider, c2: RAPIER.Collider, force: number) => void)[] = [];
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -83,6 +88,7 @@ export class Game implements DebugHost {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.domElement.className = 'three';
+    this.renderer.info.autoReset = false;
     container.appendChild(this.renderer.domElement);
     this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.3, 9000);
     this.rig = new CameraRig(this.camera);
@@ -119,6 +125,11 @@ export class Game implements DebugHost {
       console.log(`City built in ${(performance.now() - t0).toFixed(0)} ms: ${this.city.buildingCount} buildings`);
       this.scene.add(createOcean());
       this.map = new MapRenderer(this.city.data);
+      this.lights = new TrafficLights(this.city.data);
+      this.scene.add(this.lights.group);
+      this.traffic = new TrafficSystem(this.trafficHost());
+      this.traffic.density = this.gfx.settings.trafficDensity;
+      this.systems.push(this.traffic);
     }
     const owned = this.currentOwned();
     this.player = this.spawnOwnedCar(owned, spawn.pos, spawn.yaw);
@@ -126,6 +137,7 @@ export class Game implements DebugHost {
     this.buildDomUi();
     this.debug = new DebugMenu(this.container, this, []);
     this.physics.step(); // build query structures before the first raycasts
+    this.traffic?.populate();
     onProgress?.(1, 'Ready');
   }
 
@@ -217,6 +229,13 @@ export class Game implements DebugHost {
     for (const s of this.systems) s.fixedUpdate?.(dt);
     this.physics.step(this.eventQueue);
     p.postStep(dt);
+    this.eventQueue.drainContactForceEvents((ev) => {
+      const c1 = this.physics.getCollider(ev.collider1());
+      const c2 = this.physics.getCollider(ev.collider2());
+      if (!c1 || !c2) return;
+      const f = ev.totalForceMagnitude();
+      this.onImpact(c1, c2, f);
+    });
     for (const d of dynamicProps) {
       const t = d.body.translation();
       const r = d.body.rotation();
@@ -232,6 +251,72 @@ export class Game implements DebugHost {
     this.time += dt;
     this.stepsRun++;
   }
+
+  onImpact(c1: RAPIER.Collider, c2: RAPIER.Collider, force: number): void {
+    const playerCol = this.player.vehicle.collider;
+    const isPlayer = c1 === playerCol || c2 === playerCol;
+    if (this.traffic) {
+      const other = c1 === playerCol ? c2 : c1;
+      const hit = this.traffic.handleImpact(other, force);
+      if (hit && isPlayer) {
+        this.rig.shake = Math.min(0.6, this.rig.shake + force / (this.player.vehicle.spec.mass * 40));
+      }
+    }
+    if (isPlayer) {
+      const g = force / this.player.vehicle.spec.mass;
+      if (g > 15) {
+        this.player.vehicle.damage = Math.min(100, this.player.vehicle.damage + (g - 15) * 0.15);
+        this.rig.shake = Math.min(0.8, this.rig.shake + g * 0.004);
+      }
+    }
+    for (const cb of this.impactCallbacks) cb(c1, c2, force);
+  }
+
+  trafficHost(): TrafficHost {
+    const game = this;
+    const pv = new THREE.Vector3();
+    const pp = new THREE.Vector3();
+    return {
+      get physics() {
+        return game.physics;
+      },
+      scene: this.scene,
+      city: this.city!.data,
+      lights: this.lights!,
+      camera: this.camera,
+      playerPos: () => {
+        const t = game.player.vehicle.body.translation();
+        return pp.set(t.x, t.y, t.z);
+      },
+      playerVel: () => {
+        const v = game.player.vehicle.body.linvel();
+        return pv.set(v.x, v.y, v.z);
+      },
+      playerHeading: () => {
+        const f = new THREE.Vector3(0, 0, 1).applyQuaternion(game.player.vehicle.currQuat);
+        return Math.atan2(f.x, f.z);
+      },
+      obstacles: () => game.obstacles(),
+      sirensNear: (x, z) => game.sirensNear(x, z),
+      night: () => game.env.night,
+      onHonk: (c) => game.onTrafficHonk(c.pos),
+      onWreck: () => {},
+    };
+  }
+
+  /** Things traffic must not drive into: the player car (+ racers, police, peds added by other systems). */
+  extraObstacles: (() => { x: number; z: number; r: number; vx: number; vz: number; isPed?: boolean }[])[] = [];
+  obstacles(): { x: number; z: number; r: number; vx: number; vz: number; isPed?: boolean }[] {
+    const t = this.player.vehicle.body.translation();
+    const v = this.player.vehicle.body.linvel();
+    const out = [{ x: t.x, z: t.z, r: this.player.vehicle.spec.body.length / 2, vx: v.x, vz: v.z }];
+    for (const f of this.extraObstacles) out.push(...f());
+    return out;
+  }
+  sirensNear(_x: number, _z: number): boolean {
+    return false;
+  }
+  onTrafficHonk(_pos: THREE.Vector3): void {}
 
   resetPlayerToRoad(): void {
     const v = this.player.vehicle;
@@ -314,6 +399,7 @@ export class Game implements DebugHost {
     const golden = clamp(1 - Math.abs(this.env.sunDir.y - 0.12) * 6, 0, 1) * (1 - this.env.night);
     this.gfx.grade(this.env.night, golden, this.env.exposure, this.env.rain);
     this.updateHud(dt);
+    this.renderer.info.reset();
     this.gfx.render(dt);
   }
 
@@ -370,6 +456,7 @@ export class Game implements DebugHost {
       drawCalls: info.render.calls,
       triangles: (info.render.triangles / 1000).toFixed(0) + 'k',
       bodies: this.physics.bodies.len(),
+      traffic: this.traffic ? `${this.traffic.cars.length} (wrecks ${this.traffic.stats.wrecks})` : '-',
       colliders: this.physics.colliders.len(),
       pos: `${p.x.toFixed(0)}, ${p.y.toFixed(1)}, ${p.z.toFixed(0)}`,
       district: this.city ? districtAt(p.x, p.z) : '-',
@@ -386,6 +473,10 @@ export class Game implements DebugHost {
     const r = nearestRoadPoint(this.city.data.nodes, this.city.data.edges, x, z);
     this.player.vehicle.reset(new THREE.Vector3(r.x, r.y + 0.8, r.z), r.yaw);
     this.rig.snap();
+    if (this.traffic) {
+      this.traffic.clear();
+      this.traffic.populate();
+    }
   }
   spawnPlayerCar(id: string): void {
     const t = this.player.vehicle.body.translation();
@@ -445,6 +536,7 @@ export class Game implements DebugHost {
       const path = findPath(city, a, b);
       const pts = routePoints(city, path, (e) => rightLane(e));
       driver = new RouteDriver(pts);
+      driver.obstacles = () => (this.traffic ? this.traffic.cars.filter((c) => !c.wrecked || true).map((c) => ({ x: c.pos.x, z: c.pos.z, r: c.def.body.length / 2, vx: Math.sin(c.yaw) * c.speed, vz: Math.cos(c.yaw) * c.speed })) : []);
       this.route = pts;
     };
     this.autopilot = (dt) => {
@@ -456,12 +548,12 @@ export class Game implements DebugHost {
   testSample(): Record<string, number> {
     const v = this.player.vehicle;
     const p = v.body.translation();
-    return { kmh: Math.round(v.kmh), x: Math.round(p.x), y: +p.y.toFixed(2), z: Math.round(p.z), gear: v.gear, stuckAi: 0 };
+    return { kmh: Math.round(v.kmh), x: Math.round(p.x), y: +p.y.toFixed(2), z: Math.round(p.z), gear: v.gear, traffic: this.traffic?.cars.length ?? 0, stuckAi: this.traffic?.stuckCount() ?? 0 };
   }
   testInfo(): Record<string, unknown> {
     const failures = [...this.testFailures];
     if (this.maxSpeedSeen < 50) failures.push('player car never exceeded 50 km/h (max ' + this.maxSpeedSeen.toFixed(0) + ')');
-    return { maxKmh: Math.round(this.maxSpeedSeen), failures, drawCalls: this.renderer.info.render.calls, tris: this.renderer.info.render.triangles };
+    return { maxKmh: Math.round(this.maxSpeedSeen), failures, drawCalls: this.renderer.info.render.calls, tris: this.renderer.info.render.triangles, traffic: this.traffic?.stats };
   }
   shotList(): string[] {
     return this.city ? ['street-day', 'downtown-day', 'downtown-night', 'harbor', 'canyon', 'beach-rain', 'hud'] : ['test-track'];

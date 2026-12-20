@@ -35,6 +35,10 @@ export class RouteDriver {
   /** target speed computed in the last update (debug) */
   targetSpeed = 0;
   loop = false;
+  /** Optional obstacles to avoid running into (traffic, pedestrians). */
+  obstacles: (() => { x: number; z: number; r: number; vx: number; vz: number }[]) | null = null;
+  /** How much the driver respects obstacles (racers squeeze past, police ram). 1 = brake fully. */
+  caution = 1;
 
   constructor(
     public points: P3[],
@@ -150,6 +154,24 @@ export class RouteDriver {
         vTarget = Math.min(vTarget, vAllowed);
       }
       if (dist > 250) break;
+    }
+    // Obstacles ahead (traffic, pedestrians): brake to follow or stop
+    if (this.obstacles && this.caution > 0) {
+      const fx = _fwd.x;
+      const fz = _fwd.z;
+      const len = Math.hypot(fx, fz) || 1;
+      for (const o of this.obstacles()) {
+        const dx = o.x - t.x;
+        const dz = o.z - t.z;
+        const along = (dx * fx + dz * fz) / len;
+        if (along < 0 || along > 50) continue;
+        const lat = Math.abs((-dx * fz + dz * fx) / len);
+        if (lat > 1.8 + o.r * 0.25) continue;
+        const gap = Math.max(0, along - v.spec.body.length / 2 - o.r - 2);
+        const ov = (o.vx * fx + o.vz * fz) / len;
+        const vSafe = Math.max(0, ov) + Math.sqrt(2 * brakeDecel * 0.7 * gap);
+        vTarget = Math.min(vTarget, vSafe / this.caution);
+      }
     }
     this.targetSpeed = vTarget;
 

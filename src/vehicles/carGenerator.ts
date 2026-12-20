@@ -56,6 +56,14 @@ export function paintMaterial(color: string, finish: PaintFinish = 'metallic'): 
   return m;
 }
 
+/** At night the sky environment is nearly black, so painted cars vanish; boost their reflections. */
+let lastNight = -1;
+export function setPaintNight(night: number): void {
+  if (Math.abs(night - lastNight) < 0.01) return;
+  lastNight = night;
+  for (const m of paintCache.values()) m.envMapIntensity = 1.2 + night * 7;
+}
+
 interface Template {
   body: THREE.BufferGeometry; // painted parts
   glass: THREE.BufferGeometry;

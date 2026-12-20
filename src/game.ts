@@ -34,7 +34,7 @@ import { makeCar, newProfile, repInfo, storage, type OwnedCar, type Profile } fr
 import { DebugMenu, type DebugHost } from './ui/debug';
 import { Hud } from './ui/hud';
 import { districtName, MapRenderer, type Blip } from './ui/minimap';
-import { createCarVisual, syncWheels, type CarVisual } from './vehicles/carGenerator';
+import { createCarVisual, setPaintNight, syncWheels, type CarVisual } from './vehicles/carGenerator';
 import { applyUpgrades } from './vehicles/upgrades';
 import { ASSIST_PRESETS, Vehicle, type VehicleInput } from './vehicles/vehicle';
 import { City } from './world/city';
@@ -96,6 +96,7 @@ export class Game implements DebugHost {
   phoneOpened = false;
   private menuT = 0;
   private fpsEl: HTMLDivElement | null = null;
+  private carFill: THREE.PointLight | null = null;
   private lastGear = 1;
   private heatHitT = 0;
   private lastHeatStars = 0;
@@ -608,7 +609,7 @@ export class Game implements DebugHost {
     c.visual.root.position.copy(pos);
     c.visual.root.quaternion.copy(q);
     syncWheels(c.visual, c.vehicle.wheels, c.vehicle.spec.suspTravel);
-    c.visual.brakeMat.emissiveIntensity = 0.3 + c.vehicle.brakeLight * 2;
+    c.visual.brakeMat.emissiveIntensity = 0.3 + this.env.night * 1.2 + c.vehicle.brakeLight * 2;
   }
 
   pedHost() {
@@ -945,7 +946,7 @@ export class Game implements DebugHost {
     this.player.visual.root.position.copy(this.tmpPos);
     this.player.visual.root.quaternion.copy(this.tmpQuat);
     syncWheels(this.player.visual, v.wheels, v.spec.suspTravel);
-    this.player.visual.brakeMat.emissiveIntensity = 0.3 + v.brakeLight * 3;
+    this.player.visual.brakeMat.emissiveIntensity = 0.3 + this.env.night * 1.5 + v.brakeLight * 3;
     const lv = v.body.linvel();
     this.tmpVel.set(lv.x, lv.y, lv.z);
     const c = this.input.controls();
@@ -994,6 +995,14 @@ export class Game implements DebugHost {
     }
     this.env.update(dt, this.mode === 'car' ? this.tmpPos : this.character.position, this.camera);
     this.player.visual.headMat.emissiveIntensity = 0.4 + this.env.night * 4;
+    setPaintNight(this.env.night);
+    // soft fill light near the camera at night, so the player's car doesn't turn into a black box
+    if (!this.carFill) {
+      this.carFill = new THREE.PointLight(0xb8c8ff, 0, 22, 2);
+      this.scene.add(this.carFill);
+    }
+    this.carFill.position.copy(this.camera.position).add(new THREE.Vector3(0, 2.5, 0));
+    this.carFill.intensity = this.mode === 'car' && !this.menuMode ? this.env.night * 45 : 0;
     if (this.headlights[0]?.parent !== this.player.visual.root) this.attachHeadlights(this.player);
     const hl = this.mode === 'car' ? Math.max(this.env.night, this.env.cloud * 0.4 + this.env.fogAmt * 0.6) * 60 : 0;
     for (const h of this.headlights) h.intensity = hl;

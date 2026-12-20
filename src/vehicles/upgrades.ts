@@ -53,6 +53,8 @@ export interface CarSpec extends CarDef {
   brakeBias: number;
   rideHeightOffset: number;
   driftTires: boolean;
+  turbo: number; // forced induction level (for the sound)
+  exhaustLevel: number;
 }
 
 export function upgradeCost(car: CarDef, key: UpgradeKey, level: number): number {
@@ -73,6 +75,8 @@ export function applyUpgrades(def: CarDef, up: Upgrades = {}, tune: Tuning = DEF
     brakeBias: 0.6,
     rideHeightOffset: 0,
     driftTires: false,
+    turbo: lv('turbo'),
+    exhaustLevel: lv('exhaust'),
   };
   const torqueMult = 1 + [0, 0.1, 0.2, 0.32][lv('engine')]! + [0, 0.18, 0.32][lv('turbo')]! + [0, 0.04, 0.08][lv('exhaust')]!;
   s.peakTorque = def.peakTorque * torqueMult;

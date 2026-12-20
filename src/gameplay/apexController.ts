@@ -161,6 +161,7 @@ export class ApexController {
     for (const m of pendingMessages(p)) {
       pushMessage(p, m, Date.now());
       this.game.hud.toast(`New message from <b>${escapeHtml(m.from)}</b> <kbd>Tab</kbd>`, 5);
+      this.game.audio.message();
     }
   }
 

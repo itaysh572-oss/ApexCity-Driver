@@ -8,7 +8,7 @@ const port = 4900 + Math.floor(Math.random() * 90);
 const server = spawn('npx', ['vite', 'preview', '--host', '127.0.0.1', '--port', String(port), '--strictPort', '--bypass-lock'], { stdio: 'ignore', detached: true });
 for (let i = 0; i < 160; i++) { try { if ((await fetch(`http://127.0.0.1:${port}/`)).ok) break; } catch {} await sleep(250); }
 const c = (await import('@sparticuz/chromium')).default;
-const browser = await chromium.launch({ executablePath: await c.executablePath(), args: c.args.filter((a) => !a.startsWith('--headless')), headless: true });
+const browser = await chromium.launch({ executablePath: await c.executablePath(), args: [...c.args.filter((a) => !a.startsWith('--headless')), '--autoplay-policy=no-user-gesture-required'], headless: true });
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 page.on('console', (m) => console.log('[console]', m.type(), m.text().slice(0, 300)));
 await page.goto(`http://127.0.0.1:${port}/?test=1&${params}`);

@@ -17,6 +17,7 @@ import { ApexController } from './gameplay/apexController';
 import { RIVALS } from './data/rivals';
 import { PoliceSystem } from './ai/police';
 import { BALANCE } from './data/balance';
+import { AudioSystem } from './audio/audio';
 import { formatMoney } from './core/math';
 import type { TrafficCar } from './ai/traffic';
 import { CameraRig } from './core/cameraRig';
@@ -85,6 +86,8 @@ export class Game implements DebugHost {
   waypoint: { x: number; z: number } | null = null;
   apex: ApexController | null = null;
   police: PoliceSystem | null = null;
+  audio = new AudioSystem();
+  private lastGear = 1;
   private heatHitT = 0;
   private lastHeatStars = 0;
   private wpTimer = 0;
@@ -217,6 +220,14 @@ export class Game implements DebugHost {
       this.input.enabled = !open;
     };
     this.extraVehicles.push(() => this.race?.vehicles() ?? []);
+    const unlock = () => {
+      this.audio.unlock();
+      this.applyVolumes();
+      if (this.audio.radio && !this.audio.radio.onNowPlaying) this.audio.radio.onNowPlaying = (t) => this.mode === 'car' && this.hud.radio(t);
+    };
+    window.addEventListener('keydown', unlock);
+    window.addEventListener('pointerdown', unlock);
+    if (this.params.has('test')) unlock();
     this.buildRaceMarkers();
     if (this.city) this.apex = new ApexController(this);
     this.renderer.domElement.addEventListener('mousemove', (e) => {
@@ -231,6 +242,58 @@ export class Game implements DebugHost {
     this.physics.step(); // build query structures before the first raycasts
     this.traffic?.populate();
     onProgress?.(1, 'Ready');
+  }
+
+  applyVolumes(): void {
+    const s = this.profile.settings;
+    this.audio.setVolumes(s.masterVolume, s.musicVolume, s.sfxVolume);
+  }
+
+  /** Per-frame audio parameters from the player's car, the police and the game state. */
+  private updateAudio(dt: number): void {
+    const a = this.audio;
+    if (!a.ctx) return;
+    const v = this.player.vehicle;
+    a.setEngine(v.spec.sound);
+    if (this.mode === 'car' && v.gear !== this.lastGear && v.gear > 0 && this.lastGear > 0) a.shift();
+    this.lastGear = v.gear;
+    let slip = 0;
+    if (this.mode === 'car') {
+      for (const w of v.wheels) {
+        if (!w.contact) continue;
+        const lat = (Math.abs(w.slipAngle) - 0.1) / 0.25;
+        const lon = (Math.abs(w.slipRatio) - 0.15) / 0.4;
+        slip = Math.max(slip, lat * clamp(Math.abs(v.speed) / 4, 0, 1), lon);
+      }
+    }
+    let siren: { dist: number; pan: number } | null = null;
+    if (this.police) {
+      const c = this.camera.position;
+      const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion);
+      let best = Infinity;
+      for (const u of this.police.units) {
+        if (u.kind === 'patrol') continue;
+        const t = u.ent.vehicle.body.translation();
+        const d = Math.hypot(t.x - c.x, t.z - c.z);
+        if (d < best && d < 260) {
+          best = d;
+          siren = { dist: d, pan: ((t.x - c.x) * right.x + (t.z - c.z) * right.z) / Math.max(1, d) };
+        }
+      }
+    }
+    a.update(dt, {
+      inCar: this.mode === 'car',
+      rpm: v.rpm,
+      redline: v.spec.redline,
+      throttle: this.mode === 'car' ? v.lastInput.throttle : 0,
+      speed: v.speed,
+      tireSlip: slip,
+      boosting: v.boosting,
+      turbo: v.spec.turbo,
+      exhaust: v.spec.exhaustLevel,
+      siren,
+      paused: this.paused,
+    });
   }
 
   currentOwned(): OwnedCar {
@@ -398,6 +461,7 @@ export class Game implements DebugHost {
     }
     if (isPlayer) {
       const g = force / this.player.vehicle.spec.mass;
+      if (g > 6) this.audio.impact((g - 6) / 60);
       if (g > 20) this.race?.crash();
       if (g > 15) {
         this.player.vehicle.damage = Math.min(100, this.player.vehicle.damage + (g - 15) * 0.15);
@@ -539,6 +603,7 @@ export class Game implements DebugHost {
 
   /** Busted: fine, stolen car confiscated, own car impounded; wake up at a safehouse. */
   busted(): void {
+    this.audio.busted();
     const p = this.profile;
     const stars = Math.max(1, this.police?.stars ?? 1);
     this.police?.clearAll();
@@ -580,7 +645,9 @@ export class Game implements DebugHost {
     this.peds?.horn(p.x, p.z);
     this.onHorn();
   }
-  onHorn(): void {}
+  onHorn(): void {
+    this.audio.horn();
+  }
 
   /** F: exit the car, or enter / carjack / steal the nearest car. */
   enterExit(): void {
@@ -782,6 +849,7 @@ export class Game implements DebugHost {
     if (inp.pressed('enterExit') && !this.race) this.enterExit();
     if (inp.pressed('interact')) this.interact();
     if (inp.pressed('horn')) this.horn();
+    if (inp.pressed('radio') && this.audio.radio) this.hud.radio(this.audio.radio.next());
     if (inp.pressed('phone') && !this.screens.isOpen && this.city) openPhone(this);
     if (this.mode === 'foot' && inp.pressed('handbrake')) this.footJump = true;
     this.resetCooldown -= dt;
@@ -792,6 +860,7 @@ export class Game implements DebugHost {
   }
 
   render(dt: number): void {
+    this.updateAudio(dt);
     const alpha = this.acc / FIXED_DT;
     const v = this.player.vehicle;
     v.interpolated(alpha, this.tmpPos, this.tmpQuat);
@@ -1160,6 +1229,7 @@ export class Game implements DebugHost {
   }
 
   applyRaceRewards(r: RaceResult): void {
+    if (r.cash > 0) this.audio.cash();
     this.profile.cash = Math.max(0, this.profile.cash + r.cash);
     this.profile.repXp += r.rep;
     this.profile.stats.racesEntered++;
@@ -1204,8 +1274,12 @@ export class Game implements DebugHost {
     return v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1 && p.distanceTo(this.camera.position) < 250;
   }
 
-  sfxCountdown(_go: boolean): void {}
-  sfxCheckpoint(): void {}
+  sfxCountdown(go: boolean): void {
+    this.audio.countdown(go);
+  }
+  sfxCheckpoint(): void {
+    this.audio.checkpoint();
+  }
 
   // ---------- Automated test hooks (used by scripts/e2e.mjs) ----------
   maxSpeedSeen = 0;
@@ -1404,7 +1478,7 @@ export class Game implements DebugHost {
   testInfo(): Record<string, unknown> {
     const failures = [...this.testFailures];
     if (this.maxSpeedSeen < 50) failures.push('player car never exceeded 50 km/h (max ' + this.maxSpeedSeen.toFixed(0) + ')');
-    return { maxKmh: Math.round(this.maxSpeedSeen), failures, drawCalls: this.renderer.info.render.calls, tris: this.renderer.info.render.triangles, race: this.lastRaceInfo, police: this.lastPoliceInfo, traffic: this.traffic?.stats, peds: this.peds?.peds.length, pedHits: this.peds?.stats.hits };
+    return { maxKmh: Math.round(this.maxSpeedSeen), failures, drawCalls: this.renderer.info.render.calls, tris: this.renderer.info.render.triangles, race: this.lastRaceInfo, police: this.lastPoliceInfo, audio: this.audio.ctx ? this.audio.ctx.state + ' radio ' + (this.audio.radio?.def?.name ?? 'off') : 'none', traffic: this.traffic?.stats, peds: this.peds?.peds.length, pedHits: this.peds?.stats.hits };
   }
   shotList(): string[] {
     return this.city ? ['street-day', 'downtown-day', 'downtown-night', 'harbor', 'canyon', 'beach-rain', 'hud', 'race-start', 'dealer', 'tuning', 'phone', 'rival', 'police'] : ['test-track'];

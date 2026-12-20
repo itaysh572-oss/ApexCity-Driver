@@ -26,7 +26,7 @@ async function findChromium() {
   const mod = await import('@sparticuz/chromium');
   const c = mod.default;
   const exe = await c.executablePath();
-  return { exe, args: c.args.filter((a) => !a.startsWith('--headless')) };
+  return { exe, args: [...c.args.filter((a) => !a.startsWith('--headless')), '--autoplay-policy=no-user-gesture-required'] };
 }
 
 const port = 4173 + Math.floor(Math.random() * 400);

@@ -1,0 +1,14 @@
+# Decisions log
+
+One line per decision: what was decided and why.
+
+- 2026-12-20 Stack: TypeScript strict + Vite + Three.js r187 + Rapier 0.21 (compat build) + `postprocessing`, exactly as requested.
+- 2026-12-20 Development branch `claude/apex-city-overnight-9n6gn3` is mirrored to `main` after every green build, because GitHub Pages deploys from `main`.
+- 2026-12-20 External asset sites (Kenney, Poly Haven, ambientCG) are blocked from the build machine, so every model, texture and sound is generated procedurally in code. The asset manifest still supports dropping in `.glb` files later.
+- 2026-12-20 Playwright's own browser download is blocked; headless tests use the Chromium bundled in the `@sparticuz/chromium` npm package (SwiftShader WebGL2 works).
+- 2026-12-20 Custom raycast vehicle instead of Rapier's built-in controller: needed per-wheel spin, slip-ratio/slip-angle tire forces and assists for the "very realistic" handling Itay asked for.
+- 2026-12-20 Tire model: combined-slip magic-formula curve (slip normalised by peak slip ratio 0.12 and peak slip angle 8°). A locked or spinning wheel loses lateral grip, which gives realistic handbrake turns and power oversteer.
+- 2026-12-20 Handling presets: Simulation (no assists), Realistic (default: ABS + traction control, like a modern road car), Sport (+ light counter-steer help), Arcade (+ stability control and strong steering help). Realistic is the default because Itay asked for very realistic driving, and real modern cars have ABS/TC; without TC a 900 N·m RWD car is undriveable on a keyboard.
+- 2026-12-20 Physics: real gravity (9.81), SI units, fixed 60 Hz step with 4 wheel sub-steps; Rapier linear damping disabled (it acted like a huge invisible drag), drag and rolling resistance are modelled explicitly.
+- 2026-12-20 Car class letters are derived from the computed Performance Index at load time, so classes can never drift from the stats.
+- 2026-12-20 Vite `base: './'` so the same build works on GitHub Pages and from any folder.

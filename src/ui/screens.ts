@@ -11,6 +11,8 @@ export class Screens {
   /** the game keeps running behind this screen (main menu flyover) */
   live = false;
   closedAt = 0;
+  /** pause even during a race (pause menu, map) */
+  forcePause = false;
   private keyHandler: ((e: KeyboardEvent) => void) | null = null;
   onOpenChange: ((open: boolean) => void) | null = null;
   constructor(private parent: HTMLElement) {}
@@ -19,11 +21,12 @@ export class Screens {
     return !!this.current;
   }
 
-  open(html: string, buttons: PanelButton[] = [], opts: { onClose?: () => void; wide?: boolean; side?: boolean; cls?: string; live?: boolean } = {}): HTMLDivElement {
+  open(html: string, buttons: PanelButton[] = [], opts: { onClose?: () => void; wide?: boolean; side?: boolean; cls?: string; live?: boolean; pause?: boolean } = {}): HTMLDivElement {
     this.close();
     const ov = document.createElement('div');
     ov.className = 'overlay' + (opts.side ? ' side' : '') + (opts.cls ? ' ' + opts.cls : '');
     this.live = !!opts.live;
+    this.forcePause = !!opts.pause;
     const panel = document.createElement('div');
     panel.className = 'panel';
     if (opts.wide) panel.style.minWidth = '760px';
@@ -77,6 +80,7 @@ export class Screens {
       this.current.remove();
       this.current = null;
       this.live = false;
+      this.forcePause = false;
       this.closedAt = performance.now();
       this.onOpenChange?.(false);
     }

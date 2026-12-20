@@ -2,6 +2,7 @@ import type { Game } from '../game';
 import { RIVALS } from '../data/rivals';
 import { getCar } from '../data/cars';
 import { requirementText, rivalState } from '../gameplay/apex';
+import { rivalCamRecord } from '../gameplay/freeRoam';
 import { escapeHtml } from './screens';
 import { repInfo } from '../gameplay/state';
 import { formatMoney } from '../core/math';
@@ -43,6 +44,19 @@ export function openPhone(game: Game, tab: PhoneTab = 'messages'): void {
       ['Apex Tokens', `${p.tokens.length} / 30`],
     ];
     body = rows.map(([a, b]) => `<div class="row"><span>${a}</span><b>${b}</b></div>`).join('');
+    const fr = game.freeRoam;
+    if (fr) {
+      body += `<div class="row"><span>Stunt jumps</span><b>${p.stuntJumps.length} / ${fr.ramps.length}</b></div>`;
+      body += '<h3 style="margin:12px 0 4px">Speed cameras</h3>';
+      body += fr.cams
+        .map((c) => {
+          const mine = p.stats.speedCams[c.id] ?? 0;
+          const top = rivalCamRecord(c.id, 1);
+          const beaten = RIVALS.filter((r) => mine > rivalCamRecord(c.id, r.rank)).length;
+          return `<div class="row"><span>${escapeHtml(c.name)}</span><b>${mine ? `${mine} km/h` : '-'} <span class="muted">· GHOST ${top} · beat ${beaten}/10</span></b></div>`;
+        })
+        .join('');
+    }
   }
   const close = () => {
     game.screens.close();

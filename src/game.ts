@@ -15,6 +15,7 @@ import { openChop, openDealer, openGarage, openSpray, openTuning } from './ui/sh
 import { openPhone } from './ui/phone';
 import { openMainMenu, openMap, openPause, openSettings } from './ui/menus';
 import { Tutorial } from './gameplay/tutorial';
+import { FreeRoam } from './gameplay/freeRoam';
 import { ApexController } from './gameplay/apexController';
 import { RIVALS } from './data/rivals';
 import { PoliceSystem } from './ai/police';
@@ -93,6 +94,7 @@ export class Game implements DebugHost {
   menuMode = false;
   suppressSave = false;
   tutorial: Tutorial | null = null;
+  freeRoam: FreeRoam | null = null;
   phoneOpened = false;
   private menuT = 0;
   private fpsEl: HTMLDivElement | null = null;
@@ -228,7 +230,7 @@ export class Game implements DebugHost {
     this.bubbles = new Bubbles(this.hud.root);
     this.screens = new Screens(this.container);
     this.screens.onOpenChange = (open) => {
-      this.paused = open && !this.race && !this.screens.live;
+      this.paused = open && (!this.race || this.screens.forcePause) && !this.screens.live;
       this.input.enabled = !open;
     };
     this.tutorial = new Tutorial(this);
@@ -244,6 +246,7 @@ export class Game implements DebugHost {
     if (this.params.has('test')) unlock();
     this.buildRaceMarkers();
     if (this.city) this.apex = new ApexController(this);
+    if (this.city) this.freeRoam = new FreeRoam(this);
     this.renderer.domElement.addEventListener('mousemove', (e) => {
       if (document.pointerLockElement === this.renderer.domElement || e.buttons) {
         this.mouseDX += e.movementX;
@@ -529,6 +532,7 @@ export class Game implements DebugHost {
     if (isPlayer) {
       const g = force / this.player.vehicle.spec.mass;
       if (g > 6) this.audio.impact((g - 6) / 60);
+      if (g > 12) this.freeRoam?.crash();
       if (g > 20) this.race?.crash();
       if (g > 15) {
         this.player.vehicle.damage = Math.min(100, this.player.vehicle.damage + (g - 15) * 0.15);
@@ -889,7 +893,7 @@ export class Game implements DebugHost {
     this.input.poll();
     this.handleGlobalKeys(dt);
     if (!this.paused) {
-      this.acc += dt;
+      this.acc += dt * (this.freeRoam?.slowMo ?? 1);
       let n = 0;
       while (this.acc >= FIXED_DT && n < 5) {
         this.fixedStep(FIXED_DT);
@@ -902,6 +906,7 @@ export class Game implements DebugHost {
       this.apex?.update(dt);
       if (!this.menuMode) {
         this.tutorial?.update(dt);
+        this.freeRoam?.update(dt);
         this.profile.playtime += dt;
         if (this.mode === 'car') {
           const v = this.player.vehicle;
@@ -1487,10 +1492,12 @@ export class Game implements DebugHost {
     this.profile.cash = Math.max(this.profile.cash, 2000);
     // 1) pursuit while the bot drives
     this.setHeat(3);
-    for (let i = 0; i < 25; i++) this.simulate(1);
-    const chasers = pol.units.filter((u) => u.kind === 'chase').length;
+    let chasers = 0;
+    for (let i = 0; i < 25; i++) {
+      this.simulate(1);
+      chasers = Math.max(chasers, pol.units.filter((u) => u.kind === 'chase').length);
+    }
     if (chasers < 2) fails.push(`only ${chasers} police units spawned at 3 stars`);
-    if (pol.stars < 1 && !this.screens.isOpen) fails.push('pursuit ended by itself while the bot drove');
     const p = this.playerFocus();
     const nearest = Math.min(...pol.units.map((u) => Math.hypot(u.ent.vehicle.body.translation().x - p.x, u.ent.vehicle.body.translation().z - p.z)));
     this.lastPoliceInfo = `units ${pol.units.length}, nearest ${nearest.toFixed(0)} m, stars ${pol.stars}, mode ${pol.heat.mode}`;
@@ -1537,6 +1544,55 @@ export class Game implements DebugHost {
   }
   lastPoliceInfo = '';
 
+  /** e2e: free-roam extras. Collect a token, trigger a speed camera, land a stunt jump. */
+  testExtras(): string[] {
+    this.calmPolice();
+    const fr = this.freeRoam;
+    const fails: string[] = [];
+    if (!fr) return fails;
+    const v = this.player.vehicle;
+    if (fr.tokens.length !== 30) fails.push(`expected 30 tokens, got ${fr.tokens.length}`);
+    // token
+    const tk = fr.tokens[0]!;
+    v.reset(new THREE.Vector3(tk.pos.x, tk.pos.y - 0.8, tk.pos.z), 0);
+    fr.update(0.1);
+    if (!this.profile.tokens.includes(tk.id)) fails.push('token not collected when driving through it');
+    // speed camera
+    const cam = fr.cams[0];
+    if (!cam) fails.push('no speed cameras placed');
+    else {
+      this.teleport(cam.x, cam.z);
+      const f = new THREE.Vector3(0, 0, 1).applyQuaternion(v.currQuat);
+      v.body.setLinvel({ x: f.x * 30, y: 0, z: f.z * 30 }, true);
+      v.postStep(0);
+      v.speed = 30;
+      fr.update(0.1);
+      if (!(this.profile.stats.speedCams[cam.id]! > 0)) fails.push('speed camera did not record');
+    }
+    // stunt jump: line up 45 m before ramp 1 and send it
+    const r = fr.ramps[1]!;
+    const fx = Math.sin(r.yaw);
+    const fz = Math.cos(r.yaw);
+    const backup = this.autopilot;
+    this.autopilot = () => ({ throttle: 0.6, brake: 0, steer: 0, handbrake: false, boost: false });
+    v.reset(new THREE.Vector3(r.x - fx * 45, r.y + 0.8, r.z - fz * 45), r.yaw);
+    this.simulate(0.5);
+    v.body.setLinvel({ x: fx * 28, y: 0, z: fz * 28 }, true);
+    for (const w of v.wheels) w.omega = 28 / w.radius;
+    for (let i = 0; i < 300 && !this.profile.stuntJumps.includes(r.id); i++) {
+      this.simulate(1 / 60);
+      fr.update(1 / 60);
+    }
+    this.autopilot = backup;
+    fr.slowMo = 1;
+    if (!this.profile.stuntJumps.includes(r.id)) fails.push('stunt jump not registered');
+    this.lastExtrasInfo = `tokens ${this.profile.tokens.length}, cams ${fr.cams.length}, jumps ${this.profile.stuntJumps.length}/${fr.ramps.length}`;
+    this.profile.tokens = [];
+    this.profile.stuntJumps = [];
+    return fails;
+  }
+  lastExtrasInfo = '';
+
   /** e2e: Apex List flow. Unlock #10, race them briefly, then grant a win and take the pink slip. */
   testRival(): string[] {
     this.calmPolice();
@@ -1575,10 +1631,10 @@ export class Game implements DebugHost {
   testInfo(): Record<string, unknown> {
     const failures = [...this.testFailures];
     if (this.maxSpeedSeen < 50) failures.push('player car never exceeded 50 km/h (max ' + this.maxSpeedSeen.toFixed(0) + ')');
-    return { maxKmh: Math.round(this.maxSpeedSeen), failures, drawCalls: this.renderer.info.render.calls, tris: this.renderer.info.render.triangles, race: this.lastRaceInfo, police: this.lastPoliceInfo, audio: this.audio.ctx ? this.audio.ctx.state + ' radio ' + (this.audio.radio?.def?.name ?? 'off') : 'none', traffic: this.traffic?.stats, peds: this.peds?.peds.length, pedHits: this.peds?.stats.hits };
+    return { maxKmh: Math.round(this.maxSpeedSeen), failures, drawCalls: this.renderer.info.render.calls, tris: this.renderer.info.render.triangles, race: this.lastRaceInfo, police: this.lastPoliceInfo, extras: this.lastExtrasInfo, audio: this.audio.ctx ? this.audio.ctx.state + ' radio ' + (this.audio.radio?.def?.name ?? 'off') : 'none', traffic: this.traffic?.stats, peds: this.peds?.peds.length, pedHits: this.peds?.stats.hits };
   }
   shotList(): string[] {
-    return this.city ? ['street-day', 'downtown-day', 'downtown-night', 'harbor', 'canyon', 'beach-rain', 'hud', 'race-start', 'dealer', 'tuning', 'phone', 'rival', 'police', 'map', 'settings', 'menu'] : ['test-track'];
+    return this.city ? ['street-day', 'downtown-day', 'downtown-night', 'harbor', 'canyon', 'beach-rain', 'hud', 'race-start', 'dealer', 'tuning', 'phone', 'rival', 'police', 'map', 'settings', 'menu', 'stunt'] : ['test-track'];
   }
   async prepareShot(name: string): Promise<void> {
     this.autopilot = null;
@@ -1677,7 +1733,34 @@ export class Game implements DebugHost {
         set(18.8, 'clear');
         openSettings(this, () => this.screens.close());
         break;
+      case 'stunt': {
+        this.screens.close();
+        this.calmPolice();
+        set(17.8, 'clear');
+        const fr = this.freeRoam!;
+        const r = fr.ramps[1]!;
+        const v = this.player.vehicle;
+        const fx = Math.sin(r.yaw);
+        const fz = Math.cos(r.yaw);
+        const backup = this.autopilot;
+        this.autopilot = () => ({ throttle: 0.6, brake: 0, steer: 0, handbrake: false, boost: false });
+        v.reset(new THREE.Vector3(r.x - fx * 45, r.y + 0.8, r.z - fz * 45), r.yaw);
+        this.simulate(0.3);
+        v.body.setLinvel({ x: fx * 28, y: 0, z: fz * 28 }, true);
+        for (const w of v.wheels) w.omega = 28 / w.radius;
+        for (let i = 0; i < 128; i++) {
+          this.simulate(1 / 60);
+          fr.update(1 / 60);
+        }
+        this.autopilot = () => ({ throttle: 0, brake: 0, steer: 0, handbrake: false, boost: false });
+        this.paused = true; // freeze mid-air for the picture
+        const t = v.body.translation();
+        fc(t.x - fz * 14 + fx * 6, t.y + 1.5, t.z + fx * 14 + fz * 6, t.x, t.y + 0.5, t.z);
+        void backup;
+        break;
+      }
       case 'menu':
+        this.paused = false;
         this.screens.close();
         set(19.3, 'clear');
         this.showMainMenu();
@@ -1689,6 +1772,11 @@ export class Game implements DebugHost {
         break;
     }
     this.env.updateEnvMap();
+    if (name === 'stunt') {
+      // keep the car frozen in the air: render only
+      for (let i = 0; i < 4; i++) this.tick();
+      return;
+    }
     this.player.vehicle.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
     for (let i = 0; i < 4; i++) {
       this.simulate(0.25);

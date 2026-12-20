@@ -86,6 +86,8 @@ try {
     g.testFailures.push(...raceFails);
     const rivalFails = step('testRival', () => (g.testRival ? g.testRival() : []));
     g.testFailures.push(...rivalFails);
+    const extrasFails = step('testExtras', () => (g.testExtras ? g.testExtras() : []));
+    g.testFailures.push(...extrasFails);
     const policeFails = step('testPolice', () => (g.testPolice ? g.testPolice() : []));
     g.testFailures.push(...policeFails);
     await new Promise((r) => setTimeout(r, 500));

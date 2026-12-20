@@ -443,7 +443,7 @@ export class Game implements DebugHost {
       const left = new THREE.Vector3(1.6 + v.spec.body.width / 2 - 0.6, 0, 0.3).applyQuaternion(v.currQuat);
       this.character.teleport(new THREE.Vector3(t.x + left.x, t.y, t.z + left.z), Math.atan2(left.x, left.z));
       this.character.setActive(true);
-      this.peds && (this.peds.extra = [this.character.ped]);
+      if (this.peds) this.peds.extra = [this.character.ped];
       this.mode = 'foot';
       const f = new THREE.Vector3(0, 0, 1).applyQuaternion(v.currQuat);
       this.rig.orbitYaw = Math.atan2(f.x, f.z);
@@ -840,7 +840,7 @@ export class Game implements DebugHost {
       if (this.mode !== 'car') fails.push('carjack failed');
     }
     this.autopilot = this.autopilotBackup;
-    this.peds && this.peds.peds.length === 0 && fails.push('no pedestrians spawned');
+    if (this.peds && this.peds.peds.length === 0) fails.push('no pedestrians spawned');
     return fails;
   }
   autopilotBackup: ((dt: number) => VehicleInput) | null = null;

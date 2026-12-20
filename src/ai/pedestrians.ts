@@ -316,7 +316,6 @@ export class PedestrianSystem {
         if (node && node.light && p.crossTarget) {
           // peds cross with the parallel traffic: moving along x => same as 'ew' approach
           const axis = Math.abs(p.crossTarget.x - p.pos.x) > Math.abs(p.crossTarget.z - p.pos.z) ? 'ew' : 'ns';
-          go = this.host.lights.signal(node.id, axis === 'ew' ? 'ns' : 'ew') === 'red' && this.host.lights.signal(node.id, axis) !== 'red';
           go = this.host.lights.signal(node.id, axis) === 'green';
         } else {
           for (const v of vehicles) if (Math.hypot(v.x - p.pos.x, v.z - p.pos.z) < 18 && Math.hypot(v.vx, v.vz) > 2) go = false;

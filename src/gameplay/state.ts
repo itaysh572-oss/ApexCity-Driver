@@ -44,7 +44,7 @@ export interface Profile {
   garage: OwnedCar[];
   currentCar: string; // uid
   garageSlots: number;
-  apex: { beaten: number[]; crewWins: Record<number, number> };
+  apex: { beaten: number[]; crewWins: Record<number, number>; notified: number[]; pinkSlips: string[] };
   messages: { from: string; text: string; time: number; read: boolean }[];
   tokens: number[]; // collected token ids
   stuntJumps: number[];
@@ -105,7 +105,7 @@ export function newProfile(): Profile {
     garage: [car],
     currentCar: car.uid,
     garageSlots: BALANCE.startGarageSlots,
-    apex: { beaten: [], crewWins: {} },
+    apex: { beaten: [], crewWins: {}, notified: [], pinkSlips: [] },
     messages: [],
     tokens: [],
     stuntJumps: [],
@@ -135,6 +135,8 @@ export function migrate(raw: any): Profile {
     p.stats = { ...newProfile().stats, ...(raw.stats ?? {}) };
   }
   p.settings = { ...DEFAULT_SETTINGS, ...p.settings };
+  p.apex = { ...newProfile().apex, ...(raw.apex ?? {}) };
+  p.messages = Array.isArray(p.messages) ? p.messages : [];
   p.garage = (p.garage ?? []).map((c: OwnedCar) => ({ ...makeCar(c.id, c.color), ...c, tuning: { ...DEFAULT_TUNING, ...(c.tuning ?? {}) } }));
   if (!p.garage.length) {
     const c = makeCar(BALANCE.startCar, '#b8322c');

@@ -186,7 +186,7 @@ export class RouteDriver {
         const width = 1.5 + o.r * 0.3;
         if (Math.abs(latS - this.avoidOffset) > width + 1.2) continue;
         // slower obstacle in our way: try to pass on the side away from it
-        if (ov < speed - 2 && along < 35 && along < nearest) {
+        if (ov < Math.max(speed, 5) - 2 && along < 35 && along < nearest) {
           nearest = along;
           wantOffset = latS > 0 ? latS - (width + 1.6) : latS + (width + 1.6);
         }
@@ -232,9 +232,10 @@ export class RouteDriver {
     if (this.idx !== this.progressIdx) {
       this.progressIdx = this.idx;
       this.noProgressTime = 0;
-    } else if (vTarget > 3) {
+    } else {
+      // counts even while braking for an obstacle, so two cars blocking each other cannot wait forever
       this.noProgressTime += dt;
-      if (this.noProgressTime > 8 && this.onHardStuck) {
+      if (this.noProgressTime > 9 && this.onHardStuck) {
         this.noProgressTime = 0;
         this.onHardStuck(this.pointAhead(20), this.pointAhead(25));
       }

@@ -36,7 +36,7 @@ html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-f
 .hud-combo { position: absolute; bottom: 120px; left: 50%; transform: translateX(-50%); font-size: 30px; font-weight: 700; text-align: center; text-shadow: 0 0 14px var(--violet), 0 2px 4px #000; transition: opacity 0.3s; opacity: 0; }
 .hud-combo small { display: block; font-size: 18px; color: var(--gold); }
 .hud-prompt { position: absolute; bottom: 34%; left: 50%; transform: translateX(-50%); background: var(--panel); border: 1px solid var(--panel-border); padding: 8px 16px; border-radius: 6px; font-size: 20px; display: none; }
-.hud-prompt kbd, .key { display: inline-block; min-width: 26px; padding: 1px 7px; border: 1px solid #fff; border-radius: 4px; margin-right: 6px; font-family: var(--font); font-weight: 700; text-align: center; background: rgba(255,255,255,0.08); }
+.hud-prompt kbd, .hud-phone kbd, .hud-toast kbd, .key { display: inline-block; min-width: 26px; padding: 1px 7px; border: 1px solid #fff; border-radius: 4px; margin-right: 6px; font-family: var(--font); font-weight: 700; text-align: center; background: rgba(255,255,255,0.08); }
 .hud-toast { position: absolute; top: 120px; right: 24px; background: var(--panel); border-right: 3px solid var(--neon); padding: 10px 16px; font-size: 19px; max-width: 360px; transform: translateX(30px); opacity: 0; transition: transform 0.25s, opacity 0.25s; }
 .hud-toast.show { transform: translateX(0); opacity: 1; }
 .hud-radio { position: absolute; top: 20px; left: 50%; opacity: 0; transform: translateX(-50%) translateY(-120%); background: var(--panel); padding: 8px 20px; border-radius: 0 0 8px 8px; font-size: 20px; transition: transform 0.25s; border-bottom: 2px solid var(--violet); }
@@ -81,15 +81,6 @@ html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-f
 .debug h4 { margin: 8px 0 4px; color: var(--neon); }
 
 /* Phone */
-.phone { position: absolute; right: 40px; bottom: 40px; width: 340px; height: 620px; background: #0b0d16; border: 3px solid #333; border-radius: 34px; box-shadow: 0 10px 60px rgba(0,0,0,0.7), 0 0 0 1px rgba(41,240,255,0.2); pointer-events: auto; z-index: 12; overflow: hidden; display: flex; flex-direction: column; }
-.phone header { padding: 16px 20px 8px; font-size: 14px; color: #aaa; display: flex; justify-content: space-between; }
-.phone .apps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; padding: 20px; }
-.phone .app { text-align: center; font-size: 14px; cursor: pointer; }
-.phone .app i { display: block; width: 64px; height: 64px; margin: 0 auto 6px; border-radius: 16px; font-style: normal; font-size: 30px; line-height: 64px; }
-.phone .screen { flex: 1; overflow: auto; padding: 10px 16px; }
-.phone .msg { background: #1a1d2c; border-radius: 12px; padding: 8px 12px; margin: 8px 0; font-size: 15px; }
-.phone .msg b { color: var(--neon); }
-.phone .back { padding: 10px 16px; cursor: pointer; color: var(--neon); }
 
 /* Big map */
 .bigmap { position: absolute; inset: 4vh 4vw; background: #070a14; border: 1px solid var(--panel-border); border-radius: 10px; pointer-events: auto; z-index: 11; overflow: hidden; }
@@ -106,3 +97,17 @@ html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-f
 
 .touch { position: absolute; inset: 0; pointer-events: none; }
 .touch .tbtn { position: absolute; width: 74px; height: 74px; border-radius: 50%; background: rgba(255,255,255,0.12); border: 2px solid rgba(255,255,255,0.35); pointer-events: auto; display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 700; }
+
+.hud-phone { position: absolute; bottom: 262px; left: 24px; font-size: 18px; color: #fff; background: rgba(255,43,214,0.25); border: 1px solid rgba(255,43,214,0.7); border-radius: 6px; padding: 4px 10px; }
+.hud-phone:empty { display: none; }
+.phone { width: 440px; }
+.phone .tabs { display: flex; gap: 6px; margin-bottom: 12px; }
+.phone .msg { border-bottom: 1px solid #2a3040; padding: 8px 0; }
+.phone .msg b { color: var(--neon); }
+.phone .msg.unread b::after { content: ' ●'; color: #ff2bd6; }
+.phone .rival { display: grid; grid-template-columns: 44px 1fr auto; gap: 8px; align-items: center; border-bottom: 1px solid #2a3040; padding: 7px 0; }
+.phone .rival .rk { font-size: 22px; font-weight: 800; color: #ff2bd6; }
+.phone .rival.beaten { opacity: 0.55; }
+.phone .rival.beaten .rk { color: #7dffa5; text-decoration: line-through; }
+.phone .rival.locked { opacity: 0.4; }
+.phone .scroll { max-height: 52vh; overflow: auto; }

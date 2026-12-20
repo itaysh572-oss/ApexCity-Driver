@@ -16,6 +16,7 @@ export class Hud {
   private promptEl: HTMLDivElement;
   private radioEl: HTMLDivElement;
   private assistEl: HTMLDivElement;
+  private phoneEl: HTMLDivElement;
   private toastTimer = 0;
   private centerTimer = 0;
   private radioTimer = 0;
@@ -34,6 +35,7 @@ export class Hud {
       <div class="hud-radio"></div>
       <div class="hud-toast"></div>
       <div class="hud-assist"></div>
+      <div class="hud-phone"></div>
       <canvas class="hud-tach" width="440" height="440"></canvas>`;
     parent.appendChild(this.root);
     this.tach = this.root.querySelector('.hud-tach')!;
@@ -49,6 +51,7 @@ export class Hud {
     this.promptEl = this.root.querySelector('.hud-prompt')!;
     this.radioEl = this.root.querySelector('.hud-radio')!;
     this.assistEl = this.root.querySelector('.hud-assist')!;
+    this.phoneEl = this.root.querySelector('.hud-phone')!;
   }
 
   setVisible(v: boolean): void {
@@ -98,6 +101,12 @@ export class Hud {
   setPrompt(text: string): void {
     this.promptEl.innerHTML = text;
     this.promptEl.style.display = text ? '' : 'none';
+  }
+
+  /** Unread phone messages badge. */
+  setPhoneBadge(unread: number): void {
+    const t = unread > 0 ? `✉ ${unread} <kbd>Tab</kbd>` : '';
+    if (this.phoneEl.innerHTML !== t) this.phoneEl.innerHTML = t;
   }
 
   setAssist(text: string): void {

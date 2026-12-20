@@ -12,3 +12,6 @@ One line per decision: what was decided and why.
 - 2026-12-20 Physics: real gravity (9.81), SI units, fixed 60 Hz step with 4 wheel sub-steps; Rapier linear damping disabled (it acted like a huge invisible drag), drag and rolling resistance are modelled explicitly.
 - 2026-12-20 Car class letters are derived from the computed Performance Index at load time, so classes can never drift from the stats.
 - 2026-12-20 Vite `base: './'` so the same build works on GitHub Pages and from any folder.
+- 2026-12-21 Git tags (v0.x-mN) are created locally but pushing tags is refused by the environment's git proxy (HTTP 403), so milestones are marked in PROGRESS.md and commit messages instead.
+- 2026-12-21 Pink slips: beating an Apex rival wins their car (if a garage slot is free) or 35% of its price in cash. Losing a rival race costs nothing; the player can retry. Betting the player's own car was left out so a bad race can't wipe out hours of progress.
+- 2026-12-21 Rebalanced REP so the whole Apex List is reachable in a normal play session: rep per race base 60 to 100, level curve exponent 1.35 to 1.2, dealership class gates D1 C2 B4 A7 S11 X15 (was up to 28). Rival n needs REP 11-rank (GHOST: REP 10).

@@ -12,6 +12,9 @@ import { RaceSession, type RaceResult } from './gameplay/races';
 import { RACES, type RaceEvent } from './data/races';
 import { Screens, escapeHtml } from './ui/screens';
 import { openChop, openDealer, openGarage, openSpray, openTuning } from './ui/shops';
+import { openPhone } from './ui/phone';
+import { ApexController } from './gameplay/apexController';
+import { RIVALS } from './data/rivals';
 import { formatMoney } from './core/math';
 import type { TrafficCar } from './ai/traffic';
 import { CameraRig } from './core/cameraRig';
@@ -78,6 +81,37 @@ export class Game implements DebugHost {
   stepsRun = 0;
   route: P3[] | null = null;
   waypoint: { x: number; z: number } | null = null;
+  apex: ApexController | null = null;
+  private wpTimer = 0;
+
+  setWaypoint(x: number, z: number): void {
+    this.waypoint = { x, z };
+    this.wpTimer = 0;
+    this.hud?.toast('GPS route set');
+  }
+
+  clearWaypoint(): void {
+    this.waypoint = null;
+    if (!this.autopilot) this.route = null;
+  }
+
+  /** Recompute the GPS route to the waypoint every 1.5 s. */
+  private updateWaypoint(dt: number): void {
+    if (!this.waypoint || !this.city || this.autopilot || this.race) return;
+    const p = this.playerFocus();
+    const wp = this.waypoint;
+    if (Math.hypot(wp.x - p.x, wp.z - p.z) < 25) {
+      this.hud.toast('You have arrived');
+      this.clearWaypoint();
+      return;
+    }
+    this.wpTimer -= dt;
+    if (this.wpTimer > 0) return;
+    this.wpTimer = 1.5;
+    const city = this.city.data;
+    const path = findPath(city, nearestNode(city, p.x, p.z), nearestNode(city, wp.x, wp.z));
+    this.route = [{ x: p.x, y: p.y, z: p.z }, ...routePoints(city, path, (e) => rightLane(e)), { x: wp.x, y: p.y, z: wp.z }];
+  }
   aiLines = false;
   rng = new Rng(Date.now() & 0xffff);
   private miniCtx!: CanvasRenderingContext2D;
@@ -163,7 +197,7 @@ export class Game implements DebugHost {
     this.player = this.spawnOwnedCar(owned, spawn.pos, spawn.yaw);
     this.applyAssists();
     this.buildDomUi();
-    this.debug = new DebugMenu(this.container, this, []);
+    this.debug = new DebugMenu(this.container, this, RIVALS.map((r) => `#${r.rank} ${r.name}`));
     this.character = new PlayerCharacter(this.physics, spawn.pos);
     this.bubbles = new Bubbles(this.hud.root);
     this.screens = new Screens(this.container);
@@ -173,6 +207,7 @@ export class Game implements DebugHost {
     };
     this.extraVehicles.push(() => this.race?.vehicles() ?? []);
     this.buildRaceMarkers();
+    if (this.city) this.apex = new ApexController(this);
     this.renderer.domElement.addEventListener('mousemove', (e) => {
       if (document.pointerLockElement === this.renderer.domElement || e.buttons) {
         this.mouseDX += e.movementX;
@@ -601,9 +636,11 @@ export class Game implements DebugHost {
       else if (this.parked?.nearest(p.x, p.z, 4)) text = '<kbd>F</kbd> Break into car';
       this.hud.setPrompt(text);
     } else if (!this.promptLock) {
-      const m = !this.race && this.nearRaceMarker();
-      const poi = !m && this.nearPoi();
-      if (poi) this.hud.setPrompt(`<kbd>E</kbd> ${escapeHtml(poi.name)}`);
+      const rv = !this.race && this.apex?.near();
+      const m = !this.race && !rv && this.nearRaceMarker();
+      const poi = !m && !rv && this.nearPoi();
+      if (rv) this.hud.setPrompt(`<kbd>E</kbd> Challenge <b>#${rv.rank} ${escapeHtml(rv.name)}</b>`);
+      else if (poi) this.hud.setPrompt(`<kbd>E</kbd> ${escapeHtml(poi.name)}`);
       else if (m) {
         const lvl = repInfo(this.profile).level;
         this.hud.setPrompt(lvl >= m.ev.minRep ? `<kbd>E</kbd> Start race: <b>${escapeHtml(m.ev.name)}</b> (${m.ev.type})` : `${escapeHtml(m.ev.name)}: requires REP ${m.ev.minRep}`);
@@ -653,6 +690,8 @@ export class Game implements DebugHost {
       if (n === 5) this.acc = 0;
       for (const s of this.systems) s.update?.(dt);
       this.race?.update(dt);
+      this.apex?.update(dt);
+      this.updateWaypoint(dt);
     }
     this.render(dt);
     this.input.endFrame();
@@ -668,6 +707,7 @@ export class Game implements DebugHost {
     if (inp.pressed('enterExit') && !this.race) this.enterExit();
     if (inp.pressed('interact')) this.interact();
     if (inp.pressed('horn')) this.horn();
+    if (inp.pressed('phone') && !this.screens.isOpen && this.city) openPhone(this);
     if (this.mode === 'foot' && inp.pressed('handbrake')) this.footJump = true;
     this.resetCooldown -= dt;
     if (inp.pressed('reset') && this.resetCooldown <= 0 && this.mode === 'car') {
@@ -781,6 +821,8 @@ export class Game implements DebugHost {
       if (ic) out.push({ x: poi.x, z: poi.z, color: ic[0], shape: ic[1], size: 7 });
     }
     if (this.waypoint) out.push({ x: this.waypoint.x, z: this.waypoint.z, color: '#ff2bd6', shape: 'star', size: 9 });
+    const rb = this.race ? null : this.apex?.blip();
+    if (rb) out.push({ x: rb.x, z: rb.z, color: '#ff8a1a', shape: 'star', size: 11, flash: true });
     if (!this.race) for (const m of this.raceMarkers) if (this.raceAvailable(m.ev)) out.push({ x: m.x, z: m.z, color: '#ff2b6a', shape: 'flag', size: 7 });
     return out;
   }
@@ -835,6 +877,11 @@ export class Game implements DebugHost {
   setHour(h: number): void {
     this.env.hour = h;
   }
+  /** Night by the clock (env.night lags until the next rendered frame). */
+  isNight(): boolean {
+    const h = this.env.hour;
+    return h >= 20.3 || h < 5.7;
+  }
   setWeather(w: WeatherKind): void {
     this.env.setWeather(w);
     this.env.wet = w === 'rain' ? 0.8 : 0;
@@ -845,7 +892,9 @@ export class Game implements DebugHost {
   setTimeScale(s: number): void {
     this.env.timeScale = s;
   }
-  jumpToRival(_i: number): void {}
+  jumpToRival(i: number): void {
+    this.apex?.debugJump(i);
+  }
   toggleAiLines(): void {
     this.aiLines = !this.aiLines;
   }
@@ -872,7 +921,7 @@ export class Game implements DebugHost {
   }
 
   raceAvailable(ev: RaceEvent): boolean {
-    if (ev.night && this.env.night < 0.5) return false;
+    if (ev.night && !this.isNight()) return false;
     return true;
   }
 
@@ -887,6 +936,8 @@ export class Game implements DebugHost {
 
   interact(): void {
     if (this.race || this.screens.isOpen) return;
+    const rv = this.apex?.near();
+    if (rv) return this.apex!.challenge(rv);
     const m = this.nearRaceMarker();
     if (m && this.mode === 'car') {
       const ri = repInfo(this.profile);
@@ -995,8 +1046,8 @@ export class Game implements DebugHost {
       `<h2>${r.won ? 'VICTORY' : 'RACE OVER'}</h2><h3 style="margin:0 0 10px">${escapeHtml(r.event.name)}</h3>${score}
        <table class="results">${rows}</table>
        <p style="font-size:22px">${r.cash >= 0 ? '+' : ''}${formatMoney(r.cash)} &nbsp; <span style="color:var(--neon)">+${r.rep} REP</span></p>`,
-      [{ label: 'Continue', primary: true, onClick: () => this.endRace() }],
-      { onClose: () => this.endRace() },
+      [{ label: 'Continue', primary: true, onClick: () => this.afterResults(r) }],
+      { onClose: () => this.afterResults(r) },
     );
   }
 
@@ -1008,7 +1059,14 @@ export class Game implements DebugHost {
     this.onRaceRewards(r);
     this.save();
   }
-  onRaceRewards(_r: RaceResult): void {}
+  onRaceRewards(r: RaceResult): void {
+    this.apex?.onRaceRewards(r);
+  }
+
+  afterResults(r: RaceResult): void {
+    if (this.apex?.isRivalRace(r)) this.apex.afterRivalRace(r);
+    else this.endRace();
+  }
 
   endRace(): void {
     this.screens.close();
@@ -1133,13 +1191,47 @@ export class Game implements DebugHost {
   }
   lastRaceInfo = '';
 
+  /** e2e: Apex List flow. Unlock #10, race them briefly, then grant a win and take the pink slip. */
+  testRival(): string[] {
+    const fails: string[] = [];
+    if (!this.apex) return fails;
+    const before = this.profile.garage.length;
+    const slots = this.profile.garageSlots;
+    this.profile.garageSlots = Math.max(slots, before + 1);
+    this.jumpToRival(0);
+    this.apex.update(0.1);
+    if (!this.apex.near()) fails.push('rival marker not reachable after debug jump');
+    const r = RIVALS[0]!;
+    const race = this.beginRace(r.race, { rival: { name: r.name, carId: r.carId, color: r.color, level: r.level } });
+    if (!race) return [...fails, 'rival race could not start'];
+    for (let i = 0; i < 20; i++) {
+      this.simulate(1);
+      this.race?.update(1);
+    }
+    const rv = race.racers.find((x) => x.name === r.name);
+    if (!rv) fails.push('rival not on the grid');
+    else if (rv.progress < 100) fails.push(`rival made little progress (${rv.progress.toFixed(0)} m)`);
+    this.apex.afterRivalRace({ event: r.race, position: 0, time: 60, cash: 0, rep: 0, won: true, table: [] });
+    const btn = [...(this.screens.current?.querySelectorAll('button') ?? [])].find((b) => b.textContent?.startsWith('Take their car'));
+    if (!btn) fails.push('pink slip screen missing');
+    else btn.click();
+    if (!this.profile.garage.some((c) => c.id === r.carId)) fails.push('pink slip car not added to garage');
+    if (!this.profile.apex.beaten.includes(10)) fails.push('rival #10 not marked beaten');
+    this.screens.close();
+    // restore a clean profile for later steps
+    this.profile.apex = { beaten: [], crewWins: {}, notified: [], pinkSlips: [] };
+    this.profile.garage = this.profile.garage.slice(0, before);
+    this.profile.garageSlots = slots;
+    return fails;
+  }
+
   testInfo(): Record<string, unknown> {
     const failures = [...this.testFailures];
     if (this.maxSpeedSeen < 50) failures.push('player car never exceeded 50 km/h (max ' + this.maxSpeedSeen.toFixed(0) + ')');
     return { maxKmh: Math.round(this.maxSpeedSeen), failures, drawCalls: this.renderer.info.render.calls, tris: this.renderer.info.render.triangles, race: this.lastRaceInfo, traffic: this.traffic?.stats, peds: this.peds?.peds.length, pedHits: this.peds?.stats.hits };
   }
   shotList(): string[] {
-    return this.city ? ['street-day', 'downtown-day', 'downtown-night', 'harbor', 'canyon', 'beach-rain', 'hud', 'race-start', 'dealer', 'tuning'] : ['test-track'];
+    return this.city ? ['street-day', 'downtown-day', 'downtown-night', 'harbor', 'canyon', 'beach-rain', 'hud', 'race-start', 'dealer', 'tuning', 'phone', 'rival'] : ['test-track'];
   }
   async prepareShot(name: string): Promise<void> {
     this.autopilot = null;
@@ -1197,6 +1289,22 @@ export class Game implements DebugHost {
         this.profile.cash += 20000;
         this.respawnPlayerCar(this.currentOwned());
         openTuning(this);
+        break;
+      }
+      case 'phone': {
+        this.screens.close();
+        set(14, 'clear');
+        this.profile.apex.crewWins[10] = 1;
+        this.apex?.deliverMessages();
+        openPhone(this, 'apex');
+        break;
+      }
+      case 'rival': {
+        this.screens.close();
+        set(22, 'clear');
+        this.jumpToRival(9);
+        this.apex?.update(0.1);
+        this.apex?.challenge(RIVALS[9]!);
         break;
       }
       case 'race-start':

@@ -10,7 +10,7 @@ export interface TxResult {
 }
 
 /** REP level needed before the dealership sells a class. */
-export const CLASS_REP: Record<CarClass, number> = { D: 1, C: 2, B: 5, A: 10, S: 18, X: 28 };
+export const CLASS_REP: Record<CarClass, number> = { D: 1, C: 2, B: 4, A: 7, S: 11, X: 15 };
 
 export function dealerUnlocked(p: Profile, def: CarDef): boolean {
   return repInfo(p).level >= CLASS_REP[def.cls];

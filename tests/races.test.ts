@@ -5,6 +5,7 @@ import { RouteDriver } from '../src/ai/driver';
 import { Rng } from '../src/core/rng';
 import { getCar } from '../src/data/cars';
 import { RACES } from '../src/data/races';
+import { RIVALS } from '../src/data/rivals';
 import { advanceCheckpoint, buildRoute, rankRacers, skillForLevel } from '../src/gameplay/races';
 import { applyUpgrades } from '../src/vehicles/upgrades';
 import { Vehicle } from '../src/vehicles/vehicle';
@@ -33,7 +34,7 @@ describe('race logic', () => {
   });
   test('every race event builds a valid route', () => {
     const city = generateCity();
-    for (const ev of RACES) {
+    for (const ev of [...RACES, ...RIVALS.map((x) => x.race)]) {
       const r = buildRoute(city, ev);
       expect(r.points.length, ev.id).toBeGreaterThan(20);
       expect(r.checkpoints.length, ev.id).toBeGreaterThan(0);

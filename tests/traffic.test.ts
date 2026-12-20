@@ -29,7 +29,7 @@ describe('traffic simulation', () => {
     const lights = new TrafficLights(data);
     const camera = new THREE.PerspectiveCamera();
     camera.position.set(0, 500, 0);
-    camera.lookAt(0, 0, 1);
+    camera.lookAt(0, 1000, 1); // look at the sky so spawning is not blocked by the view check
     camera.updateMatrixWorld();
     const player = new THREE.Vector3(30, 0, 40);
     const tr = new TrafficSystem({

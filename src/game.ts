@@ -273,6 +273,7 @@ export class Game implements DebugHost {
   }
 
   trafficHost(): TrafficHost {
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
     const game = this;
     const pv = new THREE.Vector3();
     const pp = new THREE.Vector3();

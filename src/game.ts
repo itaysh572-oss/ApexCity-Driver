@@ -15,6 +15,8 @@ import { openChop, openDealer, openGarage, openSpray, openTuning } from './ui/sh
 import { openPhone } from './ui/phone';
 import { ApexController } from './gameplay/apexController';
 import { RIVALS } from './data/rivals';
+import { PoliceSystem } from './ai/police';
+import { BALANCE } from './data/balance';
 import { formatMoney } from './core/math';
 import type { TrafficCar } from './ai/traffic';
 import { CameraRig } from './core/cameraRig';
@@ -82,6 +84,9 @@ export class Game implements DebugHost {
   route: P3[] | null = null;
   waypoint: { x: number; z: number } | null = null;
   apex: ApexController | null = null;
+  police: PoliceSystem | null = null;
+  private heatHitT = 0;
+  private lastHeatStars = 0;
   private wpTimer = 0;
 
   setWaypoint(x: number, z: number): void {
@@ -192,6 +197,12 @@ export class Game implements DebugHost {
       this.scene.add(this.peds.group);
       this.systems.push(this.peds);
       this.parked = new ParkedCars(() => this.physics, this.scene, this.city.data);
+      this.police = new PoliceSystem(this);
+      this.police.onBusted = () => this.busted();
+      this.police.onEvaded = () => this.hud.center('LOST THEM', 2, 'good');
+      this.systems.push(this.police);
+      this.extraVehicles.push(() => this.police?.vehicles() ?? []);
+      this.extraObstacles.push(() => this.police?.obstacleList() ?? []);
     }
     const owned = this.currentOwned();
     this.player = this.spawnOwnedCar(owned, spawn.pos, spawn.yaw);
@@ -269,6 +280,10 @@ export class Game implements DebugHost {
   }
 
   removeCar(c: CarEntity): void {
+    if (c.vehicle.disposed) {
+      console.warn('removeCar called twice for the same car');
+      return;
+    }
     this.scene.remove(c.visual.root);
     c.vehicle.dispose();
   }
@@ -337,14 +352,16 @@ export class Game implements DebugHost {
     this.physics.step(this.eventQueue);
     p.postStep(dt);
     this.race?.postStep(dt);
+    this.police?.postStep(dt);
     this.abandoned?.vehicle.postStep(dt);
+    // collect first, handle after: game code must never run (or throw) inside the engine's callback
+    const impacts: [RAPIER.Collider, RAPIER.Collider, number][] = [];
     this.eventQueue.drainContactForceEvents((ev) => {
       const c1 = this.physics.getCollider(ev.collider1());
       const c2 = this.physics.getCollider(ev.collider2());
-      if (!c1 || !c2) return;
-      const f = ev.totalForceMagnitude();
-      this.onImpact(c1, c2, f);
+      if (c1 && c2) impacts.push([c1, c2, ev.totalForceMagnitude()]);
     });
+    for (const [c1, c2, f] of impacts) this.onImpact(c1, c2, f);
     for (const d of dynamicProps) {
       const t = d.body.translation();
       const r = d.body.rotation();
@@ -358,6 +375,7 @@ export class Game implements DebugHost {
     }
     if (p.body.translation().y < -30) this.resetPlayerToRoad();
     this.time += dt;
+    this.heatHitT -= dt;
     this.stepsRun++;
   }
 
@@ -369,6 +387,13 @@ export class Game implements DebugHost {
       const hit = this.traffic.handleImpact(other, force);
       if (hit && isPlayer) {
         this.rig.shake = Math.min(0.6, this.rig.shake + force / (this.player.vehicle.spec.mass * 40));
+      }
+    }
+    if (isPlayer && this.police && this.heatHitT <= 0) {
+      const other = c1 === playerCol ? c2 : c1;
+      if (this.police.isPoliceCollider(other) && force / this.player.vehicle.spec.mass > 12) {
+        this.heatHitT = 2;
+        this.addHeat(BALANCE.heat.hitPolice * (this.police.stars > 0 ? 0.3 : 1), 'rammed a police car');
       }
     }
     if (isPlayer) {
@@ -434,8 +459,8 @@ export class Game implements DebugHost {
     for (const f of this.extraObstacles) out.push(...f());
     return out;
   }
-  sirensNear(_x: number, _z: number): boolean {
-    return false;
+  sirensNear(x: number, z: number): boolean {
+    return this.police?.sirenNear(x, z) ?? false;
   }
   onTrafficHonk(_pos: THREE.Vector3): void {}
 
@@ -498,7 +523,57 @@ export class Game implements DebugHost {
   extraVehicles: (() => Vehicle[])[] = [];
   raceCrowd: { x: number; z: number; r: number } | null = null;
 
-  addHeat(_amount: number, _reason: string): void {}
+  /** A crime happened. Without police nearby it counts less (a civilian calls it in). */
+  addHeat(amount: number, reason: string): void {
+    const pol = this.police;
+    if (!pol || this.race) return;
+    const p = this.playerFocus();
+    const copsNear = pol.units.some((u) => {
+      const t = u.ent.vehicle.body.translation();
+      return Math.hypot(t.x - p.x, t.z - p.z) < 200;
+    });
+    const before = pol.stars;
+    pol.heat.add(amount * (copsNear || before > 0 ? 1 : 0.7), p.x, p.z);
+    if (pol.stars > before) this.hud.toast(`<b>Wanted:</b> ${escapeHtml(reason)}`, 3);
+  }
+
+  /** Busted: fine, stolen car confiscated, own car impounded; wake up at a safehouse. */
+  busted(): void {
+    const p = this.profile;
+    const stars = Math.max(1, this.police?.stars ?? 1);
+    this.police?.clearAll();
+    this.police?.heat.clear();
+    if (this.race) this.endRace();
+    const fine = Math.round(Math.min(p.cash, 150 * stars + p.cash * BALANCE.bustedCashLossFraction));
+    p.cash -= fine;
+    const car = this.player.owned;
+    let carLine = '';
+    if (car && car.stolen && !p.garage.includes(car)) carLine = 'The stolen car was returned to its owner.';
+    else if (car && p.garage.includes(car)) {
+      const other = p.garage.find((c) => c !== car && !c.impounded);
+      if (other) {
+        car.impounded = true;
+        p.currentCar = other.uid;
+        carLine = `Your ${getCar(car.id).model} was impounded. Release it at a safehouse garage for ${formatMoney(BALANCE.impoundFee)}.`;
+      } else {
+        const fee = Math.min(p.cash, BALANCE.impoundFee);
+        p.cash -= fee;
+        carLine = `Your only car was released from the impound for ${formatMoney(fee)}.`;
+      }
+    }
+    if (this.mode === 'foot') this.mode = 'car';
+    const safe = this.city?.data.pois.filter((q) => q.kind === 'safehouse') ?? [];
+    const f = this.playerFocus();
+    safe.sort((a, b) => Math.hypot(a.x - f.x, a.z - f.z) - Math.hypot(b.x - f.x, b.z - f.z));
+    if (safe[0]) this.teleport(safe[0].x, safe[0].z);
+    this.respawnPlayerCar(this.currentOwned());
+    this.save();
+    this.screens.open(
+      `<h2 style="color:#ff3355">BUSTED</h2><p>Fine: <b>${formatMoney(fine)}</b></p>${carLine ? `<p>${escapeHtml(carLine)}</p>` : ''}<p class="muted">Lose the police before they box you in: break line of sight and get out of the search area.</p>`,
+      [{ label: 'Continue', primary: true, onClick: () => this.screens.close() }],
+      { onClose: () => this.screens.close() },
+    );
+  }
 
   horn(): void {
     const p = this.playerFocus();
@@ -729,6 +804,7 @@ export class Game implements DebugHost {
     const c = this.input.controls();
     if (this.abandoned) this.syncCarVisual(this.abandoned, alpha);
     this.race?.syncVisuals(alpha);
+    this.police?.syncVisuals(alpha, dt);
     if (this.mode === 'car') {
       this.rig.updateCar(dt, this.tmpPos, this.tmpQuat, this.tmpVel, v.spec.body, c.lookBack, v.boosting);
     } else {
@@ -786,6 +862,16 @@ export class Game implements DebugHost {
     if (this.mode === 'car') this.hud.drawTach(v.rpm, v.spec.redline, v.speed, v.gear, v.boost, v.boostCapacity, v.boosting, v.spec.sound === 'ev');
     const ri = repInfo(this.profile);
     this.hud.setStats(this.profile.cash, ri.level, ri.into / ri.need);
+    if (this.police) {
+      const h = this.police.heat;
+      this.hud.setHeat(h.stars, h.mode === 'search');
+      if (!this.race) {
+        if (h.bustT > 0.3) this.hud.setObjective(`<span style="color:#ff3355">BUSTED ${Math.round(h.bustProgress * 100)}%: keep moving!</span>`);
+        else if (h.stars > 0) this.hud.setObjective(h.mode === 'search' ? `Lose the police: stay out of sight (${Math.round((h.evadeT / h.evadeNeeded) * 100)}%)` : 'Police pursuit: break line of sight');
+        else if (this.lastHeatStars > 0) this.hud.setObjective('');
+      }
+      this.lastHeatStars = h.stars;
+    }
     this.hud.update(dt);
     const p = this.mode === 'car' ? this.tmpPos : this.character.position;
     if (this.map && this.frame % 2 === 0) {
@@ -821,6 +907,16 @@ export class Game implements DebugHost {
       if (ic) out.push({ x: poi.x, z: poi.z, color: ic[0], shape: ic[1], size: 7 });
     }
     if (this.waypoint) out.push({ x: this.waypoint.x, z: this.waypoint.z, color: '#ff2bd6', shape: 'star', size: 9 });
+    if (this.police) {
+      const h = this.police.heat;
+      if (h.stars > 0 && h.mode === 'search') out.push({ x: h.lastSeen.x, z: h.lastSeen.z, color: 'rgba(80,140,255,0.9)', shape: 'ring', worldRadius: h.searchRadius });
+      const blink = Math.floor(performance.now() / 300) % 2 === 0;
+      for (const u of this.police.units) {
+        const t = u.ent.vehicle.body.translation();
+        out.push({ x: t.x, z: t.z, color: u.kind === 'patrol' ? '#4a7dff' : blink ? '#ff2b4a' : '#3a6bff', shape: 'dot', size: 6 });
+      }
+      if (this.police.heli) out.push({ x: this.police.heli.position.x, z: this.police.heli.position.z, color: '#ff2b4a', shape: 'tri', size: 8 });
+    }
     const rb = this.race ? null : this.apex?.blip();
     if (rb) out.push({ x: rb.x, z: rb.z, color: '#ff8a1a', shape: 'star', size: 11, flash: true });
     if (!this.race) for (const m of this.raceMarkers) if (this.raceAvailable(m.ev)) out.push({ x: m.x, z: m.z, color: '#ff2b6a', shape: 'flag', size: 7 });
@@ -898,7 +994,10 @@ export class Game implements DebugHost {
   toggleAiLines(): void {
     this.aiLines = !this.aiLines;
   }
-  setHeat(_s: number): void {}
+  setHeat(s: number): void {
+    const p = this.playerFocus();
+    this.police?.heat.set(s, p.x, p.z);
+  }
   startRace(k: string): void {
     const ev = RACES.find((r) => r.id === k || r.type === k);
     if (ev) this.beginRace(ev);
@@ -937,8 +1036,12 @@ export class Game implements DebugHost {
   interact(): void {
     if (this.race || this.screens.isOpen) return;
     const rv = this.apex?.near();
-    if (rv) return this.apex!.challenge(rv);
     const m = this.nearRaceMarker();
+    if ((m || rv) && (this.police?.stars ?? 0) > 0) {
+      this.hud.toast('Lose the police first. Nobody races with cops on your tail.');
+      return;
+    }
+    if (rv) return this.apex!.challenge(rv);
     if (m && this.mode === 'car') {
       const ri = repInfo(this.profile);
       if (ri.level < m.ev.minRep) {
@@ -1011,7 +1114,9 @@ export class Game implements DebugHost {
     this.hud.toast('Test drive: 60 seconds');
   }
 
-  clearHeat(): void {}
+  clearHeat(): void {
+    this.police?.heat.clear();
+  }
 
   chopCurrentCar(): void {
     const car = this.player;
@@ -1027,6 +1132,9 @@ export class Game implements DebugHost {
 
   beginRace(ev: RaceEvent, opts: ConstructorParameters<typeof RaceSession>[2] = {}): RaceSession | null {
     if (!this.city) return null;
+    // the UI refuses races while wanted; this covers debug/test starts
+    this.police?.clearAll();
+    this.police?.heat.clear();
     if (this.race) this.endRace();
     if (this.mode === 'foot') this.boardCar(this.player);
     this.race = new RaceSession(this, ev, opts);
@@ -1138,7 +1246,15 @@ export class Game implements DebugHost {
     return { kmh: Math.round(v.kmh), x: Math.round(p.x), y: +p.y.toFixed(2), z: Math.round(p.z), gear: v.gear, traffic: this.traffic?.cars.length ?? 0, stuckAi: this.traffic?.stuckCount() ?? 0 };
   }
   /** Scripted on-foot check: exit, walk, carjack a traffic car, drive on. */
+  /** e2e helper: each test phase starts without police attention. */
+  private calmPolice(): void {
+    this.police?.clearAll();
+    this.police?.heat.clear();
+    this.screens.close();
+  }
+
   testFoot(): string[] {
+    this.calmPolice();
     const fails: string[] = [];
     if (!this.city || !this.traffic) return fails;
     this.autopilotBackup = this.autopilot;
@@ -1191,8 +1307,68 @@ export class Game implements DebugHost {
   }
   lastRaceInfo = '';
 
+  /** e2e: police. Pursuit spawns and follows, a stopped player gets busted, hiding loses the stars. */
+  testPolice(): string[] {
+    this.calmPolice();
+    const fails: string[] = [];
+    const pol = this.police;
+    if (!pol) return fails;
+    this.profile.cash = Math.max(this.profile.cash, 2000);
+    // 1) pursuit while the bot drives
+    this.setHeat(3);
+    for (let i = 0; i < 25; i++) this.simulate(1);
+    const chasers = pol.units.filter((u) => u.kind === 'chase').length;
+    if (chasers < 2) fails.push(`only ${chasers} police units spawned at 3 stars`);
+    if (pol.stars < 1 && !this.screens.isOpen) fails.push('pursuit ended by itself while the bot drove');
+    const p = this.playerFocus();
+    const nearest = Math.min(...pol.units.map((u) => Math.hypot(u.ent.vehicle.body.translation().x - p.x, u.ent.vehicle.body.translation().z - p.z)));
+    this.lastPoliceInfo = `units ${pol.units.length}, nearest ${nearest.toFixed(0)} m, stars ${pol.stars}, mode ${pol.heat.mode}`;
+    for (const u of pol.units) if (u.ent.vehicle.hasNaN()) fails.push('NaN in police car physics');
+    // 2) stop and wait: the police should box us in and bust us
+    this.screens.close();
+    const backup = this.autopilot;
+    this.autopilot = () => ({ throttle: 0, brake: 0, steer: 0, handbrake: true, boost: false });
+    let busted = false;
+    const prev = pol.onBusted;
+    pol.onBusted = () => {
+      busted = true;
+      prev?.();
+    };
+    pol.clearAll();
+    this.setHeat(2);
+    for (let i = 0; i < 80 && !busted; i++) this.simulate(1);
+    pol.onBusted = prev;
+    if (!busted) {
+      const pp = this.playerFocus();
+      const d = pol.units.map((u) => {
+        const t = u.ent.vehicle.body.translation();
+        return `${u.kind[0]}${Math.round(Math.hypot(t.x - pp.x, t.z - pp.z))}/${Math.round(u.ent.vehicle.kmh)}${u.driver?.finished ? 'F' : ''}`;
+      });
+      fails.push(`never busted while standing still (stars ${pol.stars}, mode ${pol.heat.mode}, player ${Math.round(pp.x)},${Math.round(pp.y)},${Math.round(pp.z)}, units ${d.join(' ')})`);
+    }
+    if (busted && !this.screens.current?.textContent?.includes('BUSTED')) fails.push('busted screen missing');
+    this.screens.close();
+    if (pol.stars !== 0) fails.push('heat not cleared after busted');
+    // 3) evade: wanted, but far away and out of sight
+    this.setHeat(1);
+    pol.clearAll();
+    pol.heat.mode = 'search'; // they saw us here, then we vanished
+    pol.heat.dispatchT = 0;
+    const q = this.playerFocus();
+    this.teleport(q.x + (q.x > 0 ? -900 : 900), q.z);
+    for (let i = 0; i < 40 && pol.stars > 0; i++) this.simulate(1);
+    if (pol.stars > 0) fails.push('could not evade one star by leaving the area');
+    for (const c of this.profile.garage) c.impounded = false;
+    this.autopilot = backup;
+    pol.clearAll();
+    pol.heat.clear();
+    return fails;
+  }
+  lastPoliceInfo = '';
+
   /** e2e: Apex List flow. Unlock #10, race them briefly, then grant a win and take the pink slip. */
   testRival(): string[] {
+    this.calmPolice();
     const fails: string[] = [];
     if (!this.apex) return fails;
     const before = this.profile.garage.length;
@@ -1228,10 +1404,10 @@ export class Game implements DebugHost {
   testInfo(): Record<string, unknown> {
     const failures = [...this.testFailures];
     if (this.maxSpeedSeen < 50) failures.push('player car never exceeded 50 km/h (max ' + this.maxSpeedSeen.toFixed(0) + ')');
-    return { maxKmh: Math.round(this.maxSpeedSeen), failures, drawCalls: this.renderer.info.render.calls, tris: this.renderer.info.render.triangles, race: this.lastRaceInfo, traffic: this.traffic?.stats, peds: this.peds?.peds.length, pedHits: this.peds?.stats.hits };
+    return { maxKmh: Math.round(this.maxSpeedSeen), failures, drawCalls: this.renderer.info.render.calls, tris: this.renderer.info.render.triangles, race: this.lastRaceInfo, police: this.lastPoliceInfo, traffic: this.traffic?.stats, peds: this.peds?.peds.length, pedHits: this.peds?.stats.hits };
   }
   shotList(): string[] {
-    return this.city ? ['street-day', 'downtown-day', 'downtown-night', 'harbor', 'canyon', 'beach-rain', 'hud', 'race-start', 'dealer', 'tuning', 'phone', 'rival'] : ['test-track'];
+    return this.city ? ['street-day', 'downtown-day', 'downtown-night', 'harbor', 'canyon', 'beach-rain', 'hud', 'race-start', 'dealer', 'tuning', 'phone', 'rival', 'police'] : ['test-track'];
   }
   async prepareShot(name: string): Promise<void> {
     this.autopilot = null;
@@ -1305,6 +1481,16 @@ export class Game implements DebugHost {
         this.jumpToRival(9);
         this.apex?.update(0.1);
         this.apex?.challenge(RIVALS[9]!);
+        break;
+      }
+      case 'police': {
+        this.screens.close();
+        set(21.5, 'clear');
+        this.teleport(-200, 0);
+        this.testSetup();
+        this.setHeat(4);
+        for (let i = 0; i < 14; i++) this.simulate(1);
+        this.rig.mode = 'far';
         break;
       }
       case 'race-start':

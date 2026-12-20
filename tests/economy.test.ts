@@ -97,3 +97,19 @@ describe('save / load', () => {
     expect(() => deserialize('not json')).toThrow();
   });
 });
+
+import { releaseImpound } from '../src/gameplay/economy';
+describe('impound', () => {
+  test('releasing an impounded car costs the fee', () => {
+    const p = newProfile();
+    const c = p.garage[0]!;
+    expect(releaseImpound(p, c.uid).ok).toBe(false);
+    c.impounded = true;
+    p.cash = 100;
+    expect(releaseImpound(p, c.uid).ok).toBe(false);
+    p.cash = 5000;
+    expect(releaseImpound(p, c.uid).ok).toBe(true);
+    expect(c.impounded).toBe(false);
+    expect(p.cash).toBe(5000 - BALANCE.impoundFee);
+  });
+});

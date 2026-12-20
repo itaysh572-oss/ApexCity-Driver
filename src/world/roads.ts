@@ -240,7 +240,8 @@ export function createRoadMaterial(uniforms: RoadUniforms): THREE.MeshStandardMa
       .replace(
         '#include <map_fragment>',
         `vec4 sampledDiffuseColor = texture2D(map, vWorldP.xz * 0.11);
-         float lanes = vRoad.x; float width = vRoad.y; float len = vRoad.z; float flags = vRoad.w;
+         // integer attributes wobble slightly when interpolated: snap them
+         float lanes = floor(vRoad.x + 0.5); float width = vRoad.y; float len = vRoad.z; float flags = floor(vRoad.w + 0.5);
          float xm = (vRoadUv.x - 0.5) * width; // metres across, + = right of travel
          float v = vRoadUv.y;
          vec3 markWhite = vec3(0.92); vec3 markYellow = vec3(0.95, 0.72, 0.12);

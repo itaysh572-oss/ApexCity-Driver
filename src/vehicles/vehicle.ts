@@ -108,6 +108,8 @@ export class Vehicle {
   speed = 0; // forward speed m/s (signed)
   /** extra lateral grip multiplier for weather (rain < 1) */
   weatherGrip = 1;
+  /** per-wheel grip multiplier (FL, FR, RL, RR); spike strips drop it */
+  tireGrip = [1, 1, 1, 1];
   brakeLight = 0;
   throttleOut = 0;
   /** last frame's control state for audio/fx */
@@ -484,7 +486,7 @@ export class Vehicle {
       const Fz = w.load;
       const nominal = staticLoad;
       const loadSens = clamp(1 - 0.1 * (Fz / nominal - 1), 0.75, 1.1);
-      const baseMu = (w.front ? spec.gripFront : spec.gripRear) * w.surfaceGrip * this.weatherGrip * loadSens;
+      const baseMu = (w.front ? spec.gripFront : spec.gripRear) * w.surfaceGrip * this.weatherGrip * loadSens * (w.left ? this.tireGrip[w.front ? 0 : 2]! : this.tireGrip[w.front ? 1 : 3]!);
       const muMax = baseMu * Fz;
       // Slip angle (lateral) and low-speed handling
       const alphaPeak = ALPHA_PEAK * (spec.driftTires && !w.front ? 1.25 : 1);
@@ -623,7 +625,10 @@ export class Vehicle {
     return ![t.x, t.y, t.z, v.x, v.y, v.z, this.rpm, this.steerAngle].every(Number.isFinite);
   }
 
+  disposed = false;
   dispose(): void {
+    if (this.disposed) return; // removing a body twice corrupts the physics engine
+    this.disposed = true;
     this.world.removeRigidBody(this.body);
   }
 }

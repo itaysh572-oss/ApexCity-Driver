@@ -17,6 +17,8 @@ export interface Blip {
   size?: number;
   label?: string;
   flash?: boolean;
+  /** for rings: radius in world metres */
+  worldRadius?: number;
 }
 
 export class MapRenderer {
@@ -110,7 +112,7 @@ export class MapRenderer {
   private drawBlip(ctx: CanvasRenderingContext2D, b: Blip, k: number, rot: number): void {
     const px = (b.x + MAP_SIZE / 2) * S;
     const pz = (b.z + MAP_SIZE / 2) * S;
-    const s = (b.size ?? 7) * k;
+    const s = b.worldRadius ? b.worldRadius * S : (b.size ?? 7) * k;
     if (b.flash && Math.floor(performance.now() / 250) % 2) return;
     ctx.save();
     ctx.translate(px, pz);

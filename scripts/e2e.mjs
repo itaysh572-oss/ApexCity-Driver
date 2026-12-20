@@ -73,12 +73,21 @@ try {
       samples.push(g.testSample ? g.testSample() : {});
       await new Promise((r) => requestAnimationFrame(() => r(null)));
     }
-    const footFails = g.testFoot ? g.testFoot() : [];
+    const step = (name, fn) => {
+      try {
+        return fn();
+      } catch (e) {
+        return [`${name} threw: ${e && e.message}\n${String(e && e.stack).split('\n').slice(0, 12).join('\n')}`];
+      }
+    };
+    const footFails = step('testFoot', () => (g.testFoot ? g.testFoot() : []));
     g.testFailures.push(...footFails);
-    const raceFails = g.testRace ? g.testRace() : [];
+    const raceFails = step('testRace', () => (g.testRace ? g.testRace() : []));
     g.testFailures.push(...raceFails);
-    const rivalFails = g.testRival ? g.testRival() : [];
+    const rivalFails = step('testRival', () => (g.testRival ? g.testRival() : []));
     g.testFailures.push(...rivalFails);
+    const policeFails = step('testPolice', () => (g.testPolice ? g.testPolice() : []));
+    g.testFailures.push(...policeFails);
     await new Promise((r) => setTimeout(r, 500));
     return { frames: g.frame - frames0, nan: g.nanDetected, steps: g.stepsRun, samples, info: g.testInfo ? g.testInfo() : {} };
   }, { seconds: SECONDS });

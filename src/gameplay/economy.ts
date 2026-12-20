@@ -109,3 +109,13 @@ export function buyGarageSlot(p: Profile): TxResult {
 export function garageSlotCost(p: Profile): number {
   return BALANCE.garageSlotCost * (p.garageSlots - BALANCE.startGarageSlots + 1);
 }
+
+/** Pay the impound fee to get a car back after being busted. */
+export function releaseImpound(p: Profile, uid: string): TxResult {
+  const c = p.garage.find((x) => x.uid === uid);
+  if (!c || !c.impounded) return { ok: false, reason: 'That car is not impounded' };
+  if (p.cash < BALANCE.impoundFee) return { ok: false, reason: 'Not enough cash' };
+  p.cash -= BALANCE.impoundFee;
+  c.impounded = false;
+  return { ok: true };
+}

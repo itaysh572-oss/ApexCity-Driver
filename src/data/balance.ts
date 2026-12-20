@@ -38,7 +38,7 @@ export const BALANCE = {
     cooldownSeconds: 25, // time out of the search circle to lose all stars
     searchRadiusPerStar: 120,
     bustSeconds: 4,
-    bustSpeed: 2.5,
+    bustSpeed: 4, // m/s: boxed in and barely moving (being shoved by a cop still counts)
   },
 
   boost: { capacity: 100, drainPerSec: 30, driftGainPerSec: 14, nearMissGain: 12, draftGainPerSec: 8, force: 0.45 },

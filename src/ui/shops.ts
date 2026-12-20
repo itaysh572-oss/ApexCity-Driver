@@ -16,6 +16,7 @@ import {
   repair,
   repairCost,
   sellCar,
+  releaseImpound,
 } from '../gameplay/economy';
 import type { OwnedCar } from '../gameplay/state';
 import type { Game } from '../game';
@@ -137,9 +138,9 @@ export function openGarage(game: Game): void {
       const pi = computePI(applyUpgrades(def, c.upgrades, c.tuning));
       const here = c.uid === cur?.uid;
       return `<div class="row" style="border-bottom:1px solid #222;padding:4px 0">
-        <span><span style="display:inline-block;width:14px;height:14px;background:${c.color};border-radius:3px"></span> ${carName(def)} ${here ? '<span class="muted">(driving)</span>' : ''}</span>
+        <span><span style="display:inline-block;width:14px;height:14px;background:${c.color};border-radius:3px"></span> ${carName(def)} ${here ? '<span class="muted">(driving)</span>' : ''}${c.impounded ? ' <span style="color:#ff3355">IMPOUNDED</span>' : ''}</span>
         <span>${classBadge(def, pi)} <span class="muted">dmg ${Math.round(c.damage)}%</span>
-        ${here ? '' : `<button class="btn small" data-drive="${c.uid}">Drive</button>`}
+        ${c.impounded ? `<button class="btn small" data-release="${c.uid}">Release ${formatMoney(BALANCE.impoundFee)}</button>` : here ? '' : `<button class="btn small" data-drive="${c.uid}">Drive</button>`}
         <button class="btn small" data-sell="${c.uid}">Sell ${formatMoney(carValue(c) * BALANCE.sellFraction)}</button></span></div>`;
     })
     .join('');
@@ -177,6 +178,14 @@ export function openGarage(game: Game): void {
       game.respawnPlayerCar(car);
       game.save();
       game.screens.close();
+    }),
+  );
+  panel.querySelectorAll('[data-release]').forEach((el) =>
+    el.addEventListener('click', () => {
+      const r = releaseImpound(p, (el as HTMLElement).dataset.release!);
+      game.hud.toast(r.ok ? 'Released from the impound' : r.reason!);
+      game.save();
+      openGarage(game);
     }),
   );
   panel.querySelectorAll('[data-sell]').forEach((el) =>
@@ -287,6 +296,7 @@ export function openSpray(game: Game): void {
         label: `Respray (${formatMoney(BALANCE.sprayShopCost)})`,
         primary: true,
         onClick: () => {
+          if (game.police?.playerSeen) return game.hud.toast("The police are watching you. Lose them first, then come back.");
           if (p.cash < BALANCE.sprayShopCost) return game.hud.toast('Not enough cash');
           p.cash -= BALANCE.sprayShopCost;
           if (car) {

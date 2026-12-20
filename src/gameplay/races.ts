@@ -179,7 +179,7 @@ export class RaceSession {
       out.push({ x: t.x, z: t.z, r: v.spec.body.length / 2, vx: lv.x, vz: lv.z });
     };
     if (self) add(this.game.player.vehicle);
-    for (const r of this.racers) if (r.ent && r.ent !== self) add(r.ent.vehicle);
+    for (const r of this.racers) if (r.ent && r.ent !== self && !r.ent.vehicle.disposed) add(r.ent.vehicle);
     return out;
   }
 

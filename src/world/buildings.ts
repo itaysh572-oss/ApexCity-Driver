@@ -40,6 +40,27 @@ export interface BuildingBox {
   y1: number;
 }
 
+/** 2x2 box-filtered mip chain (RGBA8), level 0 included. */
+function buildMips(data: Uint8Array, size: number): { data: Uint8Array; width: number; height: number }[] {
+  const out = [{ data, width: size, height: size }];
+  let src = data;
+  let n = size;
+  while (n > 1) {
+    const m = n >> 1;
+    const dst = new Uint8Array(m * m * 4);
+    for (let y = 0; y < m; y++)
+      for (let x = 0; x < m; x++)
+        for (let c = 0; c < 4; c++) {
+          const i = (2 * y * n + 2 * x) * 4 + c;
+          dst[(y * m + x) * 4 + c] = (src[i]! + src[i + 4]! + src[i + n * 4]! + src[i + n * 4 + 4]! + 2) >> 2;
+        }
+    out.push({ data: dst, width: m, height: m });
+    src = dst;
+    n = m;
+  }
+  return out;
+}
+
 /** Draw the facade atlas into a canvas. Alpha = window mask. */
 export function createFacadeAtlas(): THREE.DataTexture {
   const S = 256;
@@ -247,7 +268,10 @@ export function createFacadeAtlas(): THREE.DataTexture {
   const t = new THREE.DataTexture(data, W, W, THREE.RGBAFormat);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
-  t.generateMipmaps = true;
+  // Mip levels built on the CPU: some GPUs/drivers (and the headless test renderer) skip
+  // glGenerateMipmap for sRGB data textures, and then the fine window mask sparkles at a distance.
+  t.mipmaps = buildMips(data, W);
+  t.generateMipmaps = false;
   t.minFilter = THREE.LinearMipmapLinearFilter;
   t.magFilter = THREE.LinearFilter;
   t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
@@ -281,11 +305,12 @@ export function createBuildingMaterial(atlas: THREE.Texture, u: BuildingUniforms
          uniform float uNight; uniform float uTime; uniform float uLitScale;
          varying vec4 vTile; varying vec2 vBUv;
          float gWin = 0.0; float gLit = 0.0; vec3 gLitCol = vec3(1.0);
-         float bHash(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 15731.743); }`,
+         float bHash(vec2 p){ p = mod(p, 4096.0); vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+         vec2 gCell = vec2(0.0); float gShade = 1.0;`,
       )
       .replace(
         '#include <map_fragment>',
-        `float ti = vTile.x;
+        `float ti = floor(vTile.x + 0.5);
          vec2 tileOrigin = vec2(mod(ti, 4.0), 3.0 - floor(ti / 4.0)) * 0.25;
          vec2 cell = fract(vBUv);
          vec2 auv = tileOrigin + (cell * 0.96 + 0.02) * 0.25;
@@ -294,16 +319,30 @@ export function createBuildingMaterial(atlas: THREE.Texture, u: BuildingUniforms
          // per-building tint
          float tint = vTile.w;
          c *= mix(vec3(1.0), vec3(1.0 + 0.25 * sin(tint * 6.28), 1.0 + 0.2 * sin(tint * 9.1 + 1.0), 1.0 + 0.2 * sin(tint * 4.3 + 2.0)), 0.35);
-         gWin = tex.a;
-         vec2 winId = floor(vBUv) + vec2(vTile.y * 13.1, vTile.y * 7.7);
+         // far away / grazing angles: a pixel covers several windows, so use the average instead of
+         // sampling the mask (which sparkles)
+         float fp = max(length(dFdx(vBUv)), length(dFdy(vBUv)));
+         float far = smoothstep(0.15, 0.5, fp);
+         gWin = mix(tex.a, 0.42, far);
+         // varyings that are constant per building still wobble slightly when interpolated: snap them
+         float sd = floor(vTile.y * 997.0 + 0.5);
+         vec2 winId = floor(vBUv + 0.001) + vec2(sd * 13.0, sd * 7.0);
+         gCell = cell;
          float h = bHash(winId);
-         gLit = step(1.0 - vTile.z * uLitScale, h);
+         gLit = step(1.0 - vTile.z * uLitScale * 0.75, h);
          float hc = bHash(winId + 3.7);
-         gLitCol = hc < 0.6 ? vec3(1.0, 0.78, 0.45) : (hc < 0.85 ? vec3(0.75, 0.88, 1.0) : vec3(1.0, 0.55, 0.85));
+         gLitCol = hc < 0.62 ? vec3(1.0, 0.74, 0.42) : (hc < 0.9 ? vec3(0.72, 0.85, 1.0) : vec3(1.0, 0.6, 0.75));
+         // interior: brighter ceiling, a curtain on some windows, dimmer far rooms
+         float curtain = bHash(winId + 9.1) < 0.35 ? 0.45 : 1.0;
+         gShade = (0.45 + 0.55 * smoothstep(0.1, 0.9, cell.y)) * curtain * mix(0.55, 1.0, bHash(winId + 5.3));
+         gLit = mix(gLit, vTile.z * uLitScale * 0.75, far);
+         gShade = mix(gShade, 0.6, far);
+         gLitCol = mix(gLitCol, vec3(0.95, 0.8, 0.6), far);
          // ground darkening (fake AO) on lowest floor
          c *= 0.78 + 0.22 * smoothstep(0.0, 1.2, vBUv.y);
          // night: unlit windows look dark, lit ones get a little interior variation
          c = mix(c, c * mix(0.35, 1.0, 1.0 - gWin), uNight * 0.8);
+         c *= mix(1.0, 0.5, uNight);
          diffuseColor.rgb *= c;`,
       )
       .replace(
@@ -320,7 +359,7 @@ export function createBuildingMaterial(atlas: THREE.Texture, u: BuildingUniforms
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
          float flicker = 0.92 + 0.08 * sin(uTime * 3.0 + vTile.y * 50.0);
-         totalEmissiveRadiance += gWin * gLit * uNight * gLitCol * 0.85 * flicker;`,
+         totalEmissiveRadiance += gWin * gLit * uNight * gLitCol * 0.8 * gShade * flicker;`,
       );
   };
   return mat;

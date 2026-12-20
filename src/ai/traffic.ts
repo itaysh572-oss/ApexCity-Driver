@@ -258,9 +258,11 @@ export class TrafficSystem {
   }
 
   removeCar(c: TrafficCar): void {
+    const i = this.cars.indexOf(c);
+    if (i < 0) return; // already removed: removing a physics body twice corrupts the engine
     this.host.physics.removeRigidBody(c.body);
     this.releaseVisual(c.visual);
-    this.cars.splice(this.cars.indexOf(c), 1);
+    this.cars.splice(i, 1);
     for (const [k, v] of this.junctionBusy) if (v === c.id) this.junctionBusy.delete(k);
     this.stats.despawned++;
   }

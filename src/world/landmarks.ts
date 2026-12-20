@@ -325,6 +325,46 @@ export function buildLandmarks(city: CityData, world: RAPIER.World, heightAt: (x
     group.add(post);
   }
 
+  // ---------- Shop buildings with neon signs on the POI lots ----------
+  const shopSigns: Record<string, [string, string]> = {
+    dealer: ['APEX MOTORS', '#29f0ff'],
+    tuning: ["DEX'S GARAGE", '#ffd000'],
+    spray: ['SPRAY-N-GO', '#ff7a1a'],
+    chop: ['CHOP SHOP', '#ff3355'],
+    safehouse_oldtown: ['SAFEHOUSE', '#7dffa5'],
+    safehouse_beach: ['SAFEHOUSE', '#7dffa5'],
+  };
+  const shopWall = new THREE.MeshStandardMaterial({ color: 0x3a3d44, roughness: 0.7, metalness: 0.2 });
+  const shopGlass = new THREE.MeshStandardMaterial({ color: 0x223040, roughness: 0.05, metalness: 0.9 });
+  for (const b of city.blocks) {
+    if (b.kind !== 'poi' || !b.poi) continue;
+    const key = b.poi === 'dealer' || b.poi === 'tuning' || b.poi === 'spray' || b.poi === 'chop' ? b.poi : b.poi.startsWith('safehouse') ? b.poi : null;
+    if (!key) continue;
+    const poiData = city.pois.find((pp) => pp.id === b.poi)!;
+    const [label, color] = shopSigns[key]!;
+    // building at the back of the lot, facing the road (poi.yaw points to the road)
+    const fx = Math.sin(poiData.yaw);
+    const fz = Math.cos(poiData.yaw);
+    const depth = 14;
+    const width = 26;
+    const bx = b.cx - fx * 14;
+    const bz = b.cz - fz * 14;
+    const hgt = key === 'dealer' ? 10 : 7;
+    addBox(width, hgt, depth, bx, 0.15 + hgt / 2, bz, key === 'dealer' ? shopGlass : shopWall, true, poiData.yaw);
+    // roll-up door / glass front
+    const door = new THREE.Mesh(new THREE.PlaneGeometry(10, 4.5), new THREE.MeshStandardMaterial({ color: key === 'dealer' ? 0x99ccee : 0x8a8f96, roughness: 0.4, metalness: 0.6, emissive: key === 'dealer' ? 0x335566 : 0x000000 }));
+    door.position.set(bx + fx * (depth / 2 + 0.05), 2.4, bz + fz * (depth / 2 + 0.05));
+    door.rotation.y = poiData.yaw;
+    group.add(door);
+    const tex = textTexture(label, 1024, 160, 'bold 120px sans-serif', color, 'rgba(0,0,0,0)', color);
+    const m = new THREE.MeshStandardMaterial({ map: tex, transparent: true, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.4, depthWrite: false });
+    neon.push(m);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(18, 2.8), m);
+    sign.position.set(bx + fx * (depth / 2 + 0.1), hgt + 0.15 - 1.8, bz + fz * (depth / 2 + 0.1));
+    sign.rotation.y = poiData.yaw;
+    group.add(sign);
+  }
+
   // Ocean-side lighthouse on the far east pier for orientation
   addBox(6, 30, 6, 1180, 15, WATER_Z - 20, new THREE.MeshStandardMaterial({ color: 0xf2f2f2 }));
 

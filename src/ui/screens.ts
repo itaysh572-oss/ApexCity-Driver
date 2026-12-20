@@ -16,10 +16,10 @@ export class Screens {
     return !!this.current;
   }
 
-  open(html: string, buttons: PanelButton[] = [], opts: { onClose?: () => void; wide?: boolean } = {}): HTMLDivElement {
+  open(html: string, buttons: PanelButton[] = [], opts: { onClose?: () => void; wide?: boolean; side?: boolean } = {}): HTMLDivElement {
     this.close();
     const ov = document.createElement('div');
-    ov.className = 'overlay';
+    ov.className = 'overlay' + (opts.side ? ' side' : '');
     const panel = document.createElement('div');
     panel.className = 'panel';
     if (opts.wide) panel.style.minWidth = '760px';

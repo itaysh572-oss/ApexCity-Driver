@@ -11,6 +11,7 @@ import { Bubbles } from './ui/bubbles';
 import { RaceSession, type RaceResult } from './gameplay/races';
 import { RACES, type RaceEvent } from './data/races';
 import { Screens, escapeHtml } from './ui/screens';
+import { openChop, openDealer, openGarage, openSpray, openTuning } from './ui/shops';
 import { formatMoney } from './core/math';
 import type { TrafficCar } from './ai/traffic';
 import { CameraRig } from './core/cameraRig';
@@ -166,6 +167,10 @@ export class Game implements DebugHost {
     this.character = new PlayerCharacter(this.physics, spawn.pos);
     this.bubbles = new Bubbles(this.hud.root);
     this.screens = new Screens(this.container);
+    this.screens.onOpenChange = (open) => {
+      this.paused = open && !this.race;
+      this.input.enabled = !open;
+    };
     this.extraVehicles.push(() => this.race?.vehicles() ?? []);
     this.buildRaceMarkers();
     this.renderer.domElement.addEventListener('mousemove', (e) => {
@@ -537,8 +542,7 @@ export class Game implements DebugHost {
     this.abandoned = this.player;
     const o = makeCar(def.id, color, stolen);
     const ent = this.spawnOwnedCar(o, pos, yaw);
-    ent.owned = stolen ? undefined : o;
-    (ent as any).stolenOwned = o;
+    ent.owned = o;
     this.boardCar(ent);
     this.profile.stats.carsStolen += stolen ? 1 : 0;
   }
@@ -590,13 +594,17 @@ export class Game implements DebugHost {
       const p = this.character.position;
       const own = this.player.vehicle.body.translation();
       let text = '';
+      const poi = this.nearPoi();
       if (Math.hypot(own.x - p.x, own.z - p.z) < 4) text = '<kbd>F</kbd> Get in';
+      else if (poi) text = `<kbd>E</kbd> ${escapeHtml(poi.name)}`;
       else if (this.traffic?.cars.some((c) => Math.hypot(c.pos.x - p.x, c.pos.z - p.z) < 4.5 && c.speed < 6)) text = '<kbd>F</kbd> Carjack';
       else if (this.parked?.nearest(p.x, p.z, 4)) text = '<kbd>F</kbd> Break into car';
       this.hud.setPrompt(text);
     } else if (!this.promptLock) {
       const m = !this.race && this.nearRaceMarker();
-      if (m) {
+      const poi = !m && this.nearPoi();
+      if (poi) this.hud.setPrompt(`<kbd>E</kbd> ${escapeHtml(poi.name)}`);
+      else if (m) {
         const lvl = repInfo(this.profile).level;
         this.hud.setPrompt(lvl >= m.ev.minRep ? `<kbd>E</kbd> Start race: <b>${escapeHtml(m.ev.name)}</b> (${m.ev.type})` : `${escapeHtml(m.ev.name)}: requires REP ${m.ev.minRep}`);
       } else this.hud.setPrompt('');
@@ -697,6 +705,19 @@ export class Game implements DebugHost {
     this.mouseDY = 0;
     this.bubbles.update(dt, this.camera);
     this.updateInteractionPrompt(dt);
+    this.showroomUpdate?.(dt);
+    if (this.testDriveState && !this.paused) {
+      this.testDriveState.t -= dt;
+      this.hud.setObjective(`Test drive: ${Math.ceil(this.testDriveState.t)} s`);
+      if (this.testDriveState.t <= 0) {
+        const prev = this.testDriveState.prev;
+        this.testDriveState = null;
+        this.hud.setObjective('');
+        this.respawnPlayerCar(prev);
+        const dealer = this.city?.data.pois.find((q) => q.kind === 'dealer');
+        if (dealer) this.teleport(dealer.x, dealer.z);
+      }
+    }
     if (this.freeCam) {
       this.camera.position.copy(this.freeCam.pos);
       this.camera.lookAt(this.freeCam.look);
@@ -878,7 +899,80 @@ export class Game implements DebugHost {
     }
     this.onInteract();
   }
-  onInteract(): void {}
+  showroomUpdate: ((dt: number) => void) | null = null;
+
+  /** E near a point of interest opens its shop. */
+  onInteract(): void {
+    if (!this.city) return;
+    const p = this.playerFocus();
+    let best: { id: string; kind: string; x: number; z: number; y: number } | null = null;
+    let bd = 28;
+    for (const poi of this.city.data.pois) {
+      const d = Math.hypot(poi.x - p.x, poi.z - p.z);
+      if (d < bd) {
+        bd = d;
+        best = poi;
+      }
+    }
+    if (!best) return;
+    if (best.kind === 'dealer') openDealer(this, { x: best.x, z: best.z, y: 0 });
+    else if (best.kind === 'safehouse') {
+      this.save();
+      this.hud.toast('Game saved');
+      openGarage(this);
+    } else if (best.kind === 'tuning') openTuning(this);
+    else if (best.kind === 'spray') openSpray(this);
+    else if (best.kind === 'chop') openChop(this);
+  }
+
+  nearPoi(): { name: string; kind: string } | null {
+    if (!this.city) return null;
+    const p = this.playerFocus();
+    for (const poi of this.city.data.pois) {
+      if (['dealer', 'safehouse', 'tuning', 'spray', 'chop'].includes(poi.kind) && Math.hypot(poi.x - p.x, poi.z - p.z) < 28) return poi;
+    }
+    return null;
+  }
+
+  /** Replace the player's car with a (possibly re-tuned) owned car at the same spot. */
+  respawnPlayerCar(o: OwnedCar): void {
+    const v = this.player.vehicle;
+    const t = v.body.translation();
+    const f = new THREE.Vector3(0, 0, 1).applyQuaternion(v.currQuat);
+    const yaw = Math.atan2(f.x, f.z);
+    const wasFoot = this.mode === 'foot';
+    this.removeCar(this.player);
+    this.player = this.spawnOwnedCar(o, new THREE.Vector3(t.x, t.y + 0.3, t.z), yaw);
+    this.applyAssists();
+    if (wasFoot) {
+      this.mode = 'foot';
+    }
+    this.rig.snap();
+  }
+
+  testDriveState: { prev: OwnedCar; t: number } | null = null;
+  testDrive(def: CarDef, color: string): void {
+    const prev = this.player.owned ?? this.currentOwned();
+    const o = makeCar(def.id, color);
+    this.respawnPlayerCar(o);
+    this.player.owned = undefined;
+    this.testDriveState = { prev, t: 60 };
+    this.hud.toast('Test drive: 60 seconds');
+  }
+
+  clearHeat(): void {}
+
+  chopCurrentCar(): void {
+    const car = this.player;
+    this.mode = 'car';
+    this.enterExit(); // step out
+    this.removeCar(car);
+    // put the player back in their own car next to them
+    const own = this.currentOwned();
+    const p = this.character.position;
+    this.player = this.spawnOwnedCar(own, new THREE.Vector3(p.x + 3, p.y + 0.8, p.z), 0);
+    this.hud.toast('Sold. Your own car is parked next to you.');
+  }
 
   beginRace(ev: RaceEvent, opts: ConstructorParameters<typeof RaceSession>[2] = {}): RaceSession | null {
     if (!this.city) return null;
@@ -1045,7 +1139,7 @@ export class Game implements DebugHost {
     return { maxKmh: Math.round(this.maxSpeedSeen), failures, drawCalls: this.renderer.info.render.calls, tris: this.renderer.info.render.triangles, race: this.lastRaceInfo, traffic: this.traffic?.stats, peds: this.peds?.peds.length, pedHits: this.peds?.stats.hits };
   }
   shotList(): string[] {
-    return this.city ? ['street-day', 'downtown-day', 'downtown-night', 'harbor', 'canyon', 'beach-rain', 'hud', 'race-start'] : ['test-track'];
+    return this.city ? ['street-day', 'downtown-day', 'downtown-night', 'harbor', 'canyon', 'beach-rain', 'hud', 'race-start', 'dealer', 'tuning'] : ['test-track'];
   }
   async prepareShot(name: string): Promise<void> {
     this.autopilot = null;
@@ -1085,6 +1179,26 @@ export class Game implements DebugHost {
         set(21, 'clear');
         this.teleport(30, 40);
         break;
+      case 'dealer': {
+        set(13, 'clear');
+        this.endRace();
+        const d = this.city!.data.pois.find((q) => q.kind === 'dealer')!;
+        this.teleport(d.x, d.z);
+        openDealer(this, { x: d.x, z: d.z, y: 0 });
+        break;
+      }
+      case 'tuning': {
+        this.screens.close();
+        this.showroomUpdate = null;
+        this.freeCam = null;
+        set(15, 'clear');
+        const d = this.city!.data.pois.find((q) => q.kind === 'tuning')!;
+        this.teleport(d.x, d.z);
+        this.profile.cash += 20000;
+        this.respawnPlayerCar(this.currentOwned());
+        openTuning(this);
+        break;
+      }
       case 'race-start':
         set(20.5, 'clear');
         this.beginRace(RACES.find((r) => r.id === 'downtown-circuit')!);

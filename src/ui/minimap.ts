@@ -159,7 +159,7 @@ export class MapRenderer {
     const W = ctx.canvas.width;
     const H = ctx.canvas.height;
     ctx.save();
-    ctx.fillStyle = '#05070d';
+    ctx.fillStyle = '#0a1426';
     ctx.fillRect(0, 0, W, H);
     ctx.translate(W / 2, H / 2);
     ctx.scale(zoom, zoom);
@@ -199,6 +199,10 @@ export class MapRenderer {
     ctx.closePath();
     ctx.fill();
     ctx.restore();
+  }
+
+  metresPerPixel(zoom: number): number {
+    return 1 / (zoom * S);
   }
 
   /** Convert full-map canvas pixel to world coordinates. */

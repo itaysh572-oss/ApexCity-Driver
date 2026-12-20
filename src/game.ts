@@ -13,6 +13,8 @@ import { RACES, type RaceEvent } from './data/races';
 import { Screens, escapeHtml } from './ui/screens';
 import { openChop, openDealer, openGarage, openSpray, openTuning } from './ui/shops';
 import { openPhone } from './ui/phone';
+import { openMainMenu, openMap, openPause, openSettings } from './ui/menus';
+import { Tutorial } from './gameplay/tutorial';
 import { ApexController } from './gameplay/apexController';
 import { RIVALS } from './data/rivals';
 import { PoliceSystem } from './ai/police';
@@ -87,6 +89,12 @@ export class Game implements DebugHost {
   apex: ApexController | null = null;
   police: PoliceSystem | null = null;
   audio = new AudioSystem();
+  menuMode = false;
+  suppressSave = false;
+  tutorial: Tutorial | null = null;
+  phoneOpened = false;
+  private menuT = 0;
+  private fpsEl: HTMLDivElement | null = null;
   private lastGear = 1;
   private heatHitT = 0;
   private lastHeatStars = 0;
@@ -216,9 +224,11 @@ export class Game implements DebugHost {
     this.bubbles = new Bubbles(this.hud.root);
     this.screens = new Screens(this.container);
     this.screens.onOpenChange = (open) => {
-      this.paused = open && !this.race;
+      this.paused = open && !this.race && !this.screens.live;
       this.input.enabled = !open;
     };
+    this.tutorial = new Tutorial(this);
+    this.setFpsVisible(this.profile.settings.showFps);
     this.extraVehicles.push(() => this.race?.vehicles() ?? []);
     const unlock = () => {
       this.audio.unlock();
@@ -242,6 +252,47 @@ export class Game implements DebugHost {
     this.physics.step(); // build query structures before the first raycasts
     this.traffic?.populate();
     onProgress?.(1, 'Ready');
+  }
+
+  showMainMenu(): void {
+    openMainMenu(this);
+  }
+
+  openPhone(): void {
+    this.phoneOpened = true;
+    openPhone(this);
+  }
+
+  districtLabel(): string {
+    const p = this.playerFocus();
+    return this.city ? districtName(p.x, p.z) : 'Test track';
+  }
+
+  clockLabel(): string {
+    const h = Math.floor(this.env.hour);
+    const m = Math.floor((this.env.hour - h) * 60);
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+  }
+
+  playerHeading(): number {
+    if (this.mode !== 'car') return this.rig.orbitYaw;
+    const f = new THREE.Vector3(0, 0, 1).applyQuaternion(this.player.vehicle.currQuat);
+    return Math.atan2(f.x, f.z);
+  }
+
+  autoQuality(): QualityPreset {
+    return autoPreset(this.renderer);
+  }
+
+  setFpsVisible(v: boolean): void {
+    if (v && !this.fpsEl) {
+      this.fpsEl = document.createElement('div');
+      this.fpsEl.className = 'fps';
+      this.container.appendChild(this.fpsEl);
+    } else if (!v && this.fpsEl) {
+      this.fpsEl.remove();
+      this.fpsEl = null;
+    }
   }
 
   applyVolumes(): void {
@@ -833,6 +884,15 @@ export class Game implements DebugHost {
       for (const s of this.systems) s.update?.(dt);
       this.race?.update(dt);
       this.apex?.update(dt);
+      if (!this.menuMode) {
+        this.tutorial?.update(dt);
+        this.profile.playtime += dt;
+        if (this.mode === 'car') {
+          const v = this.player.vehicle;
+          this.profile.stats.distanceKm += (Math.abs(v.speed) * dt) / 1000;
+          this.profile.stats.topSpeed = Math.max(this.profile.stats.topSpeed, v.kmh);
+        }
+      }
       this.updateWaypoint(dt);
     }
     this.render(dt);
@@ -849,8 +909,11 @@ export class Game implements DebugHost {
     if (inp.pressed('enterExit') && !this.race) this.enterExit();
     if (inp.pressed('interact')) this.interact();
     if (inp.pressed('horn')) this.horn();
+    const sinceClose = performance.now() - this.screens.closedAt;
+    if (inp.pressed('pause') && !this.screens.isOpen && sinceClose > 250 && !this.menuMode) openPause(this);
+    if (inp.pressed('map') && !this.screens.isOpen && sinceClose > 250 && this.city) openMap(this);
     if (inp.pressed('radio') && this.audio.radio) this.hud.radio(this.audio.radio.next());
-    if (inp.pressed('phone') && !this.screens.isOpen && this.city) openPhone(this);
+    if (inp.pressed('phone') && !this.screens.isOpen && this.city) this.openPhone();
     if (this.mode === 'foot' && inp.pressed('handbrake')) this.footJump = true;
     this.resetCooldown -= dt;
     if (inp.pressed('reset') && this.resetCooldown <= 0 && this.mode === 'car') {
@@ -903,7 +966,14 @@ export class Game implements DebugHost {
         if (dealer) this.teleport(dealer.x, dealer.z);
       }
     }
-    if (this.freeCam) {
+    if (this.menuMode && this.city) {
+      // main menu flyover: a slow orbit around downtown
+      this.menuT += dt;
+      const a = this.menuT * 0.035 + 0.8;
+      const r = 700 + Math.sin(this.menuT * 0.05) * 120;
+      this.camera.position.set(Math.cos(a) * r, 230 + Math.sin(this.menuT * 0.07) * 50, -80 + Math.sin(a) * r);
+      this.camera.lookAt(0, 60, -80);
+    } else if (this.freeCam) {
       this.camera.position.copy(this.freeCam.pos);
       this.camera.lookAt(this.freeCam.look);
     }
@@ -926,6 +996,7 @@ export class Game implements DebugHost {
   }
 
   private updateHud(dt: number): void {
+    this.hud.setVisible(!this.menuMode);
     const v = this.player.vehicle;
     this.hud.setDrivingVisible(this.mode === 'car');
     if (this.mode === 'car') this.hud.drawTach(v.rpm, v.spec.redline, v.speed, v.gear, v.boost, v.boostCapacity, v.boosting, v.spec.sound === 'ev');
@@ -954,6 +1025,7 @@ export class Game implements DebugHost {
       const h = Math.floor(this.env.hour);
       const m = Math.floor((this.env.hour - h) * 60);
       this.clockEl.textContent = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}  ${this.env.weather.toUpperCase()}`;
+      if (this.fpsEl) this.fpsEl.textContent = `${Math.round(this.fps)} FPS · ${this.renderer.info.render.calls} draws`;
       this.debug.update();
     }
   }
@@ -988,7 +1060,7 @@ export class Game implements DebugHost {
     }
     const rb = this.race ? null : this.apex?.blip();
     if (rb) out.push({ x: rb.x, z: rb.z, color: '#ff8a1a', shape: 'star', size: 11, flash: true });
-    if (!this.race) for (const m of this.raceMarkers) if (this.raceAvailable(m.ev)) out.push({ x: m.x, z: m.z, color: '#ff2b6a', shape: 'flag', size: 7 });
+    if (!this.race) for (const m of this.raceMarkers) if (this.raceAvailable(m.ev)) out.push({ x: m.x, z: m.z, color: '#d24bff', shape: 'flag', size: 7 });
     return out;
   }
 
@@ -1254,6 +1326,7 @@ export class Game implements DebugHost {
   }
 
   save(): void {
+    if (this.suppressSave || this.menuMode) return;
     const t = this.playerFocus();
     this.profile.position = { x: t.x, z: t.z, yaw: 0 };
     this.profile.hour = this.env.hour;
@@ -1481,7 +1554,7 @@ export class Game implements DebugHost {
     return { maxKmh: Math.round(this.maxSpeedSeen), failures, drawCalls: this.renderer.info.render.calls, tris: this.renderer.info.render.triangles, race: this.lastRaceInfo, police: this.lastPoliceInfo, audio: this.audio.ctx ? this.audio.ctx.state + ' radio ' + (this.audio.radio?.def?.name ?? 'off') : 'none', traffic: this.traffic?.stats, peds: this.peds?.peds.length, pedHits: this.peds?.stats.hits };
   }
   shotList(): string[] {
-    return this.city ? ['street-day', 'downtown-day', 'downtown-night', 'harbor', 'canyon', 'beach-rain', 'hud', 'race-start', 'dealer', 'tuning', 'phone', 'rival', 'police'] : ['test-track'];
+    return this.city ? ['street-day', 'downtown-day', 'downtown-night', 'harbor', 'canyon', 'beach-rain', 'hud', 'race-start', 'dealer', 'tuning', 'phone', 'rival', 'police', 'map', 'settings', 'menu'] : ['test-track'];
   }
   async prepareShot(name: string): Promise<void> {
     this.autopilot = null;
@@ -1567,6 +1640,24 @@ export class Game implements DebugHost {
         this.rig.mode = 'far';
         break;
       }
+      case 'map':
+        this.screens.close();
+        set(14, 'clear');
+        this.calmPolice();
+        this.setWaypoint(600, 600);
+        this.simulate(2);
+        openMap(this);
+        break;
+      case 'settings':
+        this.screens.close();
+        set(18.8, 'clear');
+        openSettings(this, () => this.screens.close());
+        break;
+      case 'menu':
+        this.screens.close();
+        set(19.3, 'clear');
+        this.showMainMenu();
+        break;
       case 'race-start':
         set(20.5, 'clear');
         this.beginRace(RACES.find((r) => r.id === 'downtown-circuit')!);

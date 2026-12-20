@@ -8,6 +8,9 @@ export interface PanelButton {
 
 export class Screens {
   current: HTMLDivElement | null = null;
+  /** the game keeps running behind this screen (main menu flyover) */
+  live = false;
+  closedAt = 0;
   private keyHandler: ((e: KeyboardEvent) => void) | null = null;
   onOpenChange: ((open: boolean) => void) | null = null;
   constructor(private parent: HTMLElement) {}
@@ -16,10 +19,11 @@ export class Screens {
     return !!this.current;
   }
 
-  open(html: string, buttons: PanelButton[] = [], opts: { onClose?: () => void; wide?: boolean; side?: boolean } = {}): HTMLDivElement {
+  open(html: string, buttons: PanelButton[] = [], opts: { onClose?: () => void; wide?: boolean; side?: boolean; cls?: string; live?: boolean } = {}): HTMLDivElement {
     this.close();
     const ov = document.createElement('div');
-    ov.className = 'overlay' + (opts.side ? ' side' : '');
+    ov.className = 'overlay' + (opts.side ? ' side' : '') + (opts.cls ? ' ' + opts.cls : '');
+    this.live = !!opts.live;
     const panel = document.createElement('div');
     panel.className = 'panel';
     if (opts.wide) panel.style.minWidth = '760px';
@@ -72,6 +76,8 @@ export class Screens {
     if (this.current) {
       this.current.remove();
       this.current = null;
+      this.live = false;
+      this.closedAt = performance.now();
       this.onOpenChange?.(false);
     }
     if (this.keyHandler) {

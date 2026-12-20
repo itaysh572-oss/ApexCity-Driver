@@ -111,3 +111,23 @@ html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-f
 .phone .rival.beaten .rk { color: #7dffa5; text-decoration: line-through; }
 .phone .rival.locked { opacity: 0.4; }
 .phone .scroll { max-height: 52vh; overflow: auto; }
+
+.overlay.menu { background: linear-gradient(90deg, rgba(3,5,14,0.88) 0%, rgba(3,5,14,0.55) 38%, rgba(0,0,0,0) 70%); justify-content: flex-start; padding-left: 7vw; }
+.overlay.menu .panel { background: transparent; border: none; box-shadow: none; min-width: 360px; }
+.overlay.menu .title h1 { font-size: 92px; line-height: 0.9; margin: 0 0 8px; letter-spacing: 10px; background: linear-gradient(180deg, #fff, #29f0ff 60%, #ff2bd6); -webkit-background-clip: text; background-clip: text; color: transparent; text-shadow: none; filter: drop-shadow(0 0 18px rgba(41,240,255,0.45)); }
+.overlay.menu .title p { margin: 0 0 26px; font-size: 18px; letter-spacing: 1px; }
+.overlay.mapov .panel { padding: 16px 20px; max-width: 98vw; }
+.maphead { display: flex; align-items: baseline; gap: 18px; }
+.maphead h2 { margin: 0 0 8px; }
+canvas.fullmap { display: block; border: 1px solid #2a3040; border-radius: 6px; cursor: crosshair; max-width: 94vw; }
+.legend { display: flex; flex-wrap: wrap; gap: 14px; margin: 8px 0 6px; font-size: 14px; }
+.settings .row { align-items: center; gap: 12px; padding: 5px 0; }
+.settings select, .settings input[type=range] { background: #111; color: #fff; border: 1px solid #444; padding: 4px 6px; font-family: var(--font); font-size: 15px; min-width: 220px; }
+table.controls { border-collapse: collapse; width: 100%; font-size: 15px; }
+table.controls td, table.controls th { padding: 4px 10px; border-bottom: 1px solid #1f2533; text-align: left; }
+.fps { position: absolute; top: 6px; left: 50%; transform: translateX(-50%); font-size: 13px; color: #7dffa5; background: rgba(0,0,0,0.4); padding: 2px 8px; border-radius: 4px; z-index: 5; }
+.loadscreen { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #05060c; z-index: 60; font-family: var(--font); color: #fff; }
+.loadscreen h1 { font-size: 64px; letter-spacing: 10px; margin: 0; background: linear-gradient(180deg, #fff, #29f0ff 60%, #ff2bd6); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.loadscreen .bar { width: 320px; height: 4px; background: #222; margin-top: 22px; }
+.loadscreen .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--neon), var(--pink)); transition: width 0.2s; }
+.loadscreen .lbl { margin-top: 10px; color: #8a93a8; font-size: 14px; }

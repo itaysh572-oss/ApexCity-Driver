@@ -83,3 +83,14 @@ describe('AI race', () => {
     }
   }, 120000);
 });
+
+import { acceptChance } from '../src/gameplay/streetRace';
+describe('street challenges', () => {
+  test('sports cars at night accept more often; buses and police never', () => {
+    expect(acceptChance(['jdm'], 1)).toBeGreaterThan(acceptChance(['jdm'], 0));
+    expect(acceptChance(['jdm'], 0)).toBeGreaterThan(acceptChance(['traffic'], 0));
+    expect(acceptChance(['bus', 'heavy'], 1)).toBe(0);
+    expect(acceptChance(['police'], 1)).toBe(0);
+    expect(acceptChance(['super'], 1)).toBeLessThanOrEqual(1);
+  });
+});

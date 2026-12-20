@@ -8,6 +8,10 @@ import { PedestrianSystem } from './ai/pedestrians';
 import { ParkedCars, type ParkedCar } from './ai/parked';
 import { PlayerCharacter } from './gameplay/onFoot';
 import { Bubbles } from './ui/bubbles';
+import { RaceSession, type RaceResult } from './gameplay/races';
+import { RACES, type RaceEvent } from './data/races';
+import { Screens, escapeHtml } from './ui/screens';
+import { formatMoney } from './core/math';
 import type { TrafficCar } from './ai/traffic';
 import { CameraRig } from './core/cameraRig';
 import { autoPreset, Graphics, type QualityPreset } from './core/graphics';
@@ -91,6 +95,9 @@ export class Game implements DebugHost {
   mouseDY = 0;
   lockpick: { car: ParkedCar; t: number } | null = null;
   footJump = false;
+  race: RaceSession | null = null;
+  screens!: Screens;
+  raceMarkers: { ev: RaceEvent; x: number; y: number; z: number; mesh: THREE.Mesh }[] = [];
   lights: TrafficLights | null = null;
   impactCallbacks: ((c1: RAPIER.Collider, c2: RAPIER.Collider, force: number) => void)[] = [];
 
@@ -158,6 +165,9 @@ export class Game implements DebugHost {
     this.debug = new DebugMenu(this.container, this, []);
     this.character = new PlayerCharacter(this.physics, spawn.pos);
     this.bubbles = new Bubbles(this.hud.root);
+    this.screens = new Screens(this.container);
+    this.extraVehicles.push(() => this.race?.vehicles() ?? []);
+    this.buildRaceMarkers();
     this.renderer.domElement.addEventListener('mousemove', (e) => {
       if (document.pointerLockElement === this.renderer.domElement || e.buttons) {
         this.mouseDX += e.movementX;
@@ -181,6 +191,23 @@ export class Game implements DebugHost {
     this.player.vehicle.assists = { ...ASSIST_PRESETS[preset], autoGear: !this.profile.settings.manualGears };
     this.hud.setAssist(preset.toUpperCase() + (this.profile.settings.manualGears ? ' · MANUAL' : ''));
     this.hud.units = this.profile.settings.units;
+  }
+
+  headlights: THREE.SpotLight[] = [];
+  attachHeadlights(c: CarEntity): void {
+    for (const h of this.headlights) {
+      h.parent?.remove(h);
+      h.target.parent?.remove(h.target);
+    }
+    this.headlights = [];
+    const B = c.visual.def.body;
+    for (const sx of [1, -1]) {
+      const l = new THREE.SpotLight(0xfff1d6, 0, 70, 0.42, 0.55, 1.4);
+      l.position.set(sx * B.width * 0.33, B.noseH * B.height - B.wheelRadius, B.length / 2);
+      l.target.position.set(sx * B.width * 0.2, -B.wheelRadius, B.length / 2 + 20);
+      c.visual.root.add(l, l.target);
+      this.headlights.push(l);
+    }
   }
 
   spawnOwnedCar(o: OwnedCar, pos: THREE.Vector3, yaw: number): CarEntity {
@@ -266,8 +293,10 @@ export class Game implements DebugHost {
       this.footJump = false;
     }
     for (const s of this.systems) s.fixedUpdate?.(dt);
+    this.race?.fixedUpdate(dt);
     this.physics.step(this.eventQueue);
     p.postStep(dt);
+    this.race?.postStep(dt);
     this.abandoned?.vehicle.postStep(dt);
     this.eventQueue.drainContactForceEvents((ev) => {
       const c1 = this.physics.getCollider(ev.collider1());
@@ -304,6 +333,7 @@ export class Game implements DebugHost {
     }
     if (isPlayer) {
       const g = force / this.player.vehicle.spec.mass;
+      if (g > 20) this.race?.crash();
       if (g > 15) {
         this.player.vehicle.damage = Math.min(100, this.player.vehicle.damage + (g - 15) * 0.15);
         this.rig.shake = Math.min(0.8, this.rig.shake + g * 0.004);
@@ -354,6 +384,13 @@ export class Game implements DebugHost {
     }
     if (this.mode === 'foot') out.push({ x: this.character.position.x, z: this.character.position.z, r: 0.4, vx: 0, vz: 0, isPed: true });
     if (this.peds) out.push(...this.peds.roadObstacles());
+    if (this.race) {
+      for (const v of this.race.vehicles()) {
+        const rt = v.body.translation();
+        const rv = v.body.linvel();
+        out.push({ x: rt.x, z: rt.z, r: v.spec.body.length / 2, vx: rv.x, vz: rv.z });
+      }
+    }
     for (const f of this.extraObstacles) out.push(...f());
     return out;
   }
@@ -557,7 +594,17 @@ export class Game implements DebugHost {
       else if (this.traffic?.cars.some((c) => Math.hypot(c.pos.x - p.x, c.pos.z - p.z) < 4.5 && c.speed < 6)) text = '<kbd>F</kbd> Carjack';
       else if (this.parked?.nearest(p.x, p.z, 4)) text = '<kbd>F</kbd> Break into car';
       this.hud.setPrompt(text);
-    } else if (!this.promptLock) this.hud.setPrompt('');
+    } else if (!this.promptLock) {
+      const m = !this.race && this.nearRaceMarker();
+      if (m) {
+        const lvl = repInfo(this.profile).level;
+        this.hud.setPrompt(lvl >= m.ev.minRep ? `<kbd>E</kbd> Start race: <b>${escapeHtml(m.ev.name)}</b> (${m.ev.type})` : `${escapeHtml(m.ev.name)}: requires REP ${m.ev.minRep}`);
+      } else this.hud.setPrompt('');
+    }
+    if (this.frame % 20 === 0) {
+      const p = this.playerFocus();
+      for (const m of this.raceMarkers) m.mesh.visible = !this.race && this.raceAvailable(m.ev) && Math.hypot(m.x - p.x, m.z - p.z) < 600;
+    }
   }
   promptLock = false;
 
@@ -597,6 +644,7 @@ export class Game implements DebugHost {
       }
       if (n === 5) this.acc = 0;
       for (const s of this.systems) s.update?.(dt);
+      this.race?.update(dt);
     }
     this.render(dt);
     this.input.endFrame();
@@ -609,7 +657,8 @@ export class Game implements DebugHost {
     if (inp.pressed('camera')) this.rig.next();
     if (inp.pressed('shiftUp')) this.player.vehicle.shiftUp();
     if (inp.pressed('shiftDown')) this.player.vehicle.shiftDown();
-    if (inp.pressed('enterExit')) this.enterExit();
+    if (inp.pressed('enterExit') && !this.race) this.enterExit();
+    if (inp.pressed('interact')) this.interact();
     if (inp.pressed('horn')) this.horn();
     if (this.mode === 'foot' && inp.pressed('handbrake')) this.footJump = true;
     this.resetCooldown -= dt;
@@ -631,6 +680,7 @@ export class Game implements DebugHost {
     this.tmpVel.set(lv.x, lv.y, lv.z);
     const c = this.input.controls();
     if (this.abandoned) this.syncCarVisual(this.abandoned, alpha);
+    this.race?.syncVisuals(alpha);
     if (this.mode === 'car') {
       this.rig.updateCar(dt, this.tmpPos, this.tmpQuat, this.tmpVel, v.spec.body, c.lookBack, v.boosting);
     } else {
@@ -653,6 +703,9 @@ export class Game implements DebugHost {
     }
     this.env.update(dt, this.mode === 'car' ? this.tmpPos : this.character.position, this.camera);
     this.player.visual.headMat.emissiveIntensity = 0.4 + this.env.night * 4;
+    if (this.headlights[0]?.parent !== this.player.visual.root) this.attachHeadlights(this.player);
+    const hl = this.mode === 'car' ? Math.max(this.env.night, this.env.cloud * 0.4 + this.env.fogAmt * 0.6) * 60 : 0;
+    for (const h of this.headlights) h.intensity = hl;
     v.weatherGrip = 1 - this.env.wet * 0.18;
     if (this.parked && this.frame % 10 === 0) this.parked.update(this.playerFocus());
     if (this.city) {
@@ -707,6 +760,7 @@ export class Game implements DebugHost {
       if (ic) out.push({ x: poi.x, z: poi.z, color: ic[0], shape: ic[1], size: 7 });
     }
     if (this.waypoint) out.push({ x: this.waypoint.x, z: this.waypoint.z, color: '#ff2bd6', shape: 'star', size: 9 });
+    if (!this.race) for (const m of this.raceMarkers) if (this.raceAvailable(m.ev)) out.push({ x: m.x, z: m.z, color: '#ff2b6a', shape: 'flag', size: 7 });
     return out;
   }
 
@@ -775,7 +829,123 @@ export class Game implements DebugHost {
     this.aiLines = !this.aiLines;
   }
   setHeat(_s: number): void {}
-  startRace(_k: string): void {}
+  startRace(k: string): void {
+    const ev = RACES.find((r) => r.id === k || r.type === k);
+    if (ev) this.beginRace(ev);
+  }
+
+  // ---------- Races ----------
+  buildRaceMarkers(): void {
+    if (!this.city) return;
+    const geo = new THREE.CylinderGeometry(6, 6, 30, 32, 1, true);
+    for (const ev of RACES) {
+      const [x, z] = ev.via[0]!;
+      const n = this.city.data.nodes[nearestNode(this.city.data, x, z)]!;
+      const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.2, 0.2, 2.2), transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false });
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(n.x, n.y + 15, n.z);
+      m.visible = false;
+      this.scene.add(m);
+      this.raceMarkers.push({ ev, x: n.x, y: n.y, z: n.z, mesh: m });
+    }
+  }
+
+  raceAvailable(ev: RaceEvent): boolean {
+    if (ev.night && this.env.night < 0.5) return false;
+    return true;
+  }
+
+  nearRaceMarker(): { ev: RaceEvent; x: number; z: number } | null {
+    const p = this.playerFocus();
+    for (const m of this.raceMarkers) {
+      if (!this.raceAvailable(m.ev)) continue;
+      if (Math.hypot(m.x - p.x, m.z - p.z) < 10) return m;
+    }
+    return null;
+  }
+
+  interact(): void {
+    if (this.race || this.screens.isOpen) return;
+    const m = this.nearRaceMarker();
+    if (m && this.mode === 'car') {
+      const ri = repInfo(this.profile);
+      if (ri.level < m.ev.minRep) {
+        this.hud.toast(`You need REP ${m.ev.minRep} for this race.`);
+        return;
+      }
+      this.beginRace(m.ev);
+      return;
+    }
+    this.onInteract();
+  }
+  onInteract(): void {}
+
+  beginRace(ev: RaceEvent, opts: ConstructorParameters<typeof RaceSession>[2] = {}): RaceSession | null {
+    if (!this.city) return null;
+    if (this.race) this.endRace();
+    if (this.mode === 'foot') this.boardCar(this.player);
+    this.race = new RaceSession(this, ev, opts);
+    for (const m of this.raceMarkers) m.mesh.visible = false;
+    this.route = null;
+    this.race.onFinish = (r) => setTimeout(() => this.showResults(r), 1800);
+    this.hud.toast(`<b>${escapeHtml(ev.name)}</b><br>${ev.type.toUpperCase()}${ev.laps && ev.laps > 1 ? ` · ${ev.laps} laps` : ''}`);
+    return this.race;
+  }
+
+  showResults(r: RaceResult): void {
+    if (!this.race) return;
+    this.applyRaceRewards(r);
+    const rows = r.table.map((t, i) => `<tr class="${t.me ? 'me' : ''}"><td>${i + 1}</td><td>${escapeHtml(t.name)}</td><td>${t.time}</td></tr>`).join('');
+    const score = r.score !== undefined ? `<p>Drift score: <b>${r.score.toLocaleString()}</b> (target ${r.event.targetScore?.toLocaleString()})</p>` : '';
+    this.screens.open(
+      `<h2>${r.won ? 'VICTORY' : 'RACE OVER'}</h2><h3 style="margin:0 0 10px">${escapeHtml(r.event.name)}</h3>${score}
+       <table class="results">${rows}</table>
+       <p style="font-size:22px">${r.cash >= 0 ? '+' : ''}${formatMoney(r.cash)} &nbsp; <span style="color:var(--neon)">+${r.rep} REP</span></p>`,
+      [{ label: 'Continue', primary: true, onClick: () => this.endRace() }],
+      { onClose: () => this.endRace() },
+    );
+  }
+
+  applyRaceRewards(r: RaceResult): void {
+    this.profile.cash = Math.max(0, this.profile.cash + r.cash);
+    this.profile.repXp += r.rep;
+    this.profile.stats.racesEntered++;
+    if (r.won) this.profile.stats.racesWon++;
+    this.onRaceRewards(r);
+    this.save();
+  }
+  onRaceRewards(_r: RaceResult): void {}
+
+  endRace(): void {
+    this.screens.close();
+    if (!this.race) return;
+    this.race.dispose();
+    this.race = null;
+  }
+
+  save(): void {
+    const t = this.playerFocus();
+    this.profile.position = { x: t.x, z: t.z, yaw: 0 };
+    this.profile.hour = this.env.hour;
+    const o = this.player.owned;
+    if (o) o.damage = this.player.vehicle.damage;
+    storage.save(this.profile);
+  }
+
+  trafficObstacleList(): { x: number; z: number; r: number; vx: number; vz: number }[] {
+    const out: { x: number; z: number; r: number; vx: number; vz: number }[] = [];
+    if (this.traffic) for (const c of this.traffic.cars) out.push({ x: c.pos.x, z: c.pos.z, r: c.def.body.length / 2, vx: Math.sin(c.yaw) * c.speed, vz: Math.cos(c.yaw) * c.speed });
+    if (this.peds) out.push(...this.peds.roadObstacles());
+    return out;
+  }
+
+  isVisible(p: THREE.Vector3): boolean {
+    const v = p.clone().project(this.camera);
+    return v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1 && p.distanceTo(this.camera.position) < 250;
+  }
+
+  sfxCountdown(_go: boolean): void {}
+  sfxCheckpoint(): void {}
 
   // ---------- Automated test hooks (used by scripts/e2e.mjs) ----------
   maxSpeedSeen = 0;
@@ -845,13 +1015,37 @@ export class Game implements DebugHost {
   }
   autopilotBackup: ((dt: number) => VehicleInput) | null = null;
 
+  /** Scripted race check: start a sprint, let the bot race it, verify everyone makes progress. */
+  testRace(): string[] {
+    const fails: string[] = [];
+    const ev = RACES.find((r) => r.id === 'oldtown-sprint')!;
+    const race = this.beginRace(ev);
+    if (!race) return ['race could not start'];
+    const d = new RouteDriver(race.points);
+    d.obstacles = () => [...this.trafficObstacleList(), ...race.racerObstacles(null)];
+    d.onHardStuck = (pt, nx) => this.player.vehicle.reset(new THREE.Vector3(pt.x, pt.y + 0.8, pt.z), Math.atan2(nx.x - pt.x, nx.z - pt.z));
+    const backup = this.autopilot;
+    this.autopilot = (dt) => d.update(dt, this.player.vehicle);
+    for (let i = 0; i < 60; i++) {
+      this.simulate(1);
+      this.race?.update(1);
+    }
+    if (race.state === 'countdown') fails.push('race never left the countdown');
+    for (const r of race.racers) if (r.progress < 200) fails.push(`racer ${r.name} made little progress (${r.progress.toFixed(0)} m)`);
+    this.lastRaceInfo = race.racers.map((r) => `${r.name}:${r.progress.toFixed(0)}${r.finishTime !== null ? '(fin ' + r.finishTime.toFixed(0) + ')' : ''}`).join(' ');
+    this.endRace();
+    this.autopilot = backup;
+    return fails;
+  }
+  lastRaceInfo = '';
+
   testInfo(): Record<string, unknown> {
     const failures = [...this.testFailures];
     if (this.maxSpeedSeen < 50) failures.push('player car never exceeded 50 km/h (max ' + this.maxSpeedSeen.toFixed(0) + ')');
-    return { maxKmh: Math.round(this.maxSpeedSeen), failures, drawCalls: this.renderer.info.render.calls, tris: this.renderer.info.render.triangles, traffic: this.traffic?.stats, peds: this.peds?.peds.length, pedHits: this.peds?.stats.hits };
+    return { maxKmh: Math.round(this.maxSpeedSeen), failures, drawCalls: this.renderer.info.render.calls, tris: this.renderer.info.render.triangles, race: this.lastRaceInfo, traffic: this.traffic?.stats, peds: this.peds?.peds.length, pedHits: this.peds?.stats.hits };
   }
   shotList(): string[] {
-    return this.city ? ['street-day', 'downtown-day', 'downtown-night', 'harbor', 'canyon', 'beach-rain', 'hud'] : ['test-track'];
+    return this.city ? ['street-day', 'downtown-day', 'downtown-night', 'harbor', 'canyon', 'beach-rain', 'hud', 'race-start'] : ['test-track'];
   }
   async prepareShot(name: string): Promise<void> {
     this.autopilot = null;
@@ -890,6 +1084,11 @@ export class Game implements DebugHost {
       case 'hud':
         set(21, 'clear');
         this.teleport(30, 40);
+        break;
+      case 'race-start':
+        set(20.5, 'clear');
+        this.beginRace(RACES.find((r) => r.id === 'downtown-circuit')!);
+        this.rig.mode = 'far';
         break;
     }
     this.env.updateEnvMap();

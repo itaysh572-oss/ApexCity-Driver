@@ -170,7 +170,7 @@ export class Environment {
     this.moonLight.intensity = this.night * 0.35 * (1 - this.cloud * 0.6);
     this.moonLight.position.copy(focus).add(new THREE.Vector3(-150, 300, 100));
     this.moonLight.target = this.sun.target;
-    this.hemi.intensity = lerp(0.08, 0.55, 1 - this.night) * (1 - this.cloud * 0.25) + this.cloud * 0.2 * (1 - this.night);
+    this.hemi.intensity = lerp(0.16, 0.55, 1 - this.night) * (1 - this.cloud * 0.25) + this.cloud * 0.2 * (1 - this.night);
     this.hemi.color.setHSL(0.58, 0.5, lerp(0.35, 0.8, 1 - this.night));
     this.hemi.groundColor.setHSL(0.1, 0.25, lerp(0.05, 0.3, 1 - this.night));
 
@@ -210,7 +210,7 @@ export class Environment {
     }
 
     // The Preetham sky is HDR (values well above 1), so the environment is scaled down hard.
-    this.scene.environmentIntensity = lerp(0.32, 0.012, this.night) * (1 - this.cloud * 0.3);
+    this.scene.environmentIntensity = lerp(0.32, 0.03, this.night) * (1 - this.cloud * 0.3);
     // Re-render the environment map when the sky changed noticeably
     if (Math.abs(this.hour - this.lastEnvHour) > 0.25 || Math.abs(this.cloud - this.lastEnvCloud) > 0.08) this.updateEnvMap();
   }

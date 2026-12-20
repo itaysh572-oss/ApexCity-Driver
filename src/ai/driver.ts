@@ -36,6 +36,9 @@ export class RouteDriver {
   targetSpeed = 0;
   loop = false;
   stuckEvents = 0;
+  avoidOffset = 0;
+  private progressIdx = -1;
+  private noProgressTime = 0;
   /** Called after repeated failed unstuck attempts with a point further along the route. */
   onHardStuck: ((p: P3, next: P3) => void) | null = null;
   /** Optional obstacles to avoid running into (traffic, pedestrians). */
@@ -69,7 +72,7 @@ export class RouteDriver {
       }
     }
     this.idx = this.loop ? best % P.length : best;
-    if (!this.loop && this.idx >= P.length - 2) this.finished = true;
+    if (!this.loop && this.idx >= P.length - 4) this.finished = true;
   }
 
   pointAhead(dist: number): P3 {
@@ -102,7 +105,15 @@ export class RouteDriver {
 
     // Steering: pure pursuit toward a look-ahead point
     const la = Math.max(5, Math.abs(speed) * sk.lookAhead + 3);
-    const target = this.pointAhead(la);
+    const target0 = this.pointAhead(la);
+    // lateral avoidance offset, applied perpendicular to the route direction at the target
+    const tA = this.pointAhead(Math.max(2, la - 3));
+    let tdx = target0.x - tA.x;
+    let tdz = target0.z - tA.z;
+    const tl = Math.hypot(tdx, tdz) || 1;
+    tdx /= tl;
+    tdz /= tl;
+    const target = { x: target0.x - tdz * this.avoidOffset, z: target0.z + tdx * this.avoidOffset };
     const desired = Math.atan2(target.x - t.x, target.z - t.z);
     let err = wrapAngle(desired - heading);
     // Mistakes: occasional small steering offsets
@@ -158,24 +169,36 @@ export class RouteDriver {
       }
       if (dist > 250) break;
     }
-    // Obstacles ahead (traffic, pedestrians): brake to follow or stop
+    // Obstacles ahead (traffic, pedestrians): steer around slower ones, brake if there is no room
+    let wantOffset = 0;
     if (this.obstacles && this.caution > 0) {
       const fx = _fwd.x;
       const fz = _fwd.z;
       const len = Math.hypot(fx, fz) || 1;
+      let nearest = Infinity;
       for (const o of this.obstacles()) {
         const dx = o.x - t.x;
         const dz = o.z - t.z;
         const along = (dx * fx + dz * fz) / len;
-        if (along < 0 || along > 50) continue;
-        const lat = Math.abs((-dx * fz + dz * fx) / len);
-        if (lat > 1.8 + o.r * 0.25) continue;
-        const gap = Math.max(0, along - v.spec.body.length / 2 - o.r - 2);
+        if (along < 0 || along > 45) continue;
+        const latS = (-dx * fz + dz * fx) / len; // + = right
         const ov = (o.vx * fx + o.vz * fz) / len;
+        const width = 1.5 + o.r * 0.3;
+        if (Math.abs(latS - this.avoidOffset) > width + 1.2) continue;
+        // slower obstacle in our way: try to pass on the side away from it
+        if (ov < speed - 2 && along < 35 && along < nearest) {
+          nearest = along;
+          wantOffset = latS > 0 ? latS - (width + 1.6) : latS + (width + 1.6);
+        }
+        const conflict = Math.abs(latS - (wantOffset || this.avoidOffset)) < width;
+        if (!conflict) continue;
+        const gap = Math.max(0, along - v.spec.body.length / 2 - o.r - 2);
         const vSafe = Math.max(0, ov) + Math.sqrt(2 * brakeDecel * 0.7 * gap);
         vTarget = Math.min(vTarget, vSafe / this.caution);
       }
     }
+    wantOffset = clamp(wantOffset, -4, 4);
+    this.avoidOffset += (wantOffset - this.avoidOffset) * clamp(dt * (wantOffset === 0 ? 0.8 : 2.5), 0, 1);
     this.targetSpeed = vTarget;
 
     let throttle = 0;
@@ -205,6 +228,17 @@ export class RouteDriver {
       }
     }
     if (Math.abs(speed) > 6) this.stuckEvents = 0;
+    // No route progress for a long time (wedged, oscillating against a wall): hard recovery
+    if (this.idx !== this.progressIdx) {
+      this.progressIdx = this.idx;
+      this.noProgressTime = 0;
+    } else if (vTarget > 3) {
+      this.noProgressTime += dt;
+      if (this.noProgressTime > 8 && this.onHardStuck) {
+        this.noProgressTime = 0;
+        this.onHardStuck(this.pointAhead(20), this.pointAhead(25));
+      }
+    }
     const boost = sk.boostUse > 0 && Math.abs(err) < 0.1 && dv > 8 && rnd() < sk.boostUse;
     return { throttle, brake, steer: steerOut, handbrake: false, boost };
   }

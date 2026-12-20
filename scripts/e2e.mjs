@@ -75,6 +75,8 @@ try {
     }
     const footFails = g.testFoot ? g.testFoot() : [];
     g.testFailures.push(...footFails);
+    const raceFails = g.testRace ? g.testRace() : [];
+    g.testFailures.push(...raceFails);
     await new Promise((r) => setTimeout(r, 500));
     return { frames: g.frame - frames0, nan: g.nanDetected, steps: g.stepsRun, samples, info: g.testInfo ? g.testInfo() : {} };
   }, { seconds: SECONDS });

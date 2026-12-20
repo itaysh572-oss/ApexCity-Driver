@@ -527,7 +527,7 @@ export class Vehicle {
         w.slipRatio = kappa;
       }
       let Fx = FxAcc / SUB;
-      let Fy = FyAcc / SUB;
+      const Fy = FyAcc / SUB;
       if (hold) {
         // Static friction: cancel residual motion so the car does not creep
         Fx = clamp((-vLong * (spec.mass / this.wheels.length)) / dt, -muMax, muMax);

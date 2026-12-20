@@ -37,10 +37,10 @@ html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-f
 .hud-combo small { display: block; font-size: 18px; color: var(--gold); }
 .hud-prompt { position: absolute; bottom: 34%; left: 50%; transform: translateX(-50%); background: var(--panel); border: 1px solid var(--panel-border); padding: 8px 16px; border-radius: 6px; font-size: 20px; display: none; }
 .hud-prompt kbd, .key { display: inline-block; min-width: 26px; padding: 1px 7px; border: 1px solid #fff; border-radius: 4px; margin-right: 6px; font-family: var(--font); font-weight: 700; text-align: center; background: rgba(255,255,255,0.08); }
-.hud-toast { position: absolute; top: 120px; right: 24px; background: var(--panel); border-right: 3px solid var(--neon); padding: 10px 16px; font-size: 19px; max-width: 360px; transform: translateX(120%); transition: transform 0.25s; }
-.hud-toast.show { transform: translateX(0); }
-.hud-radio { position: absolute; top: 20px; left: 50%; transform: translateX(-50%) translateY(-120%); background: var(--panel); padding: 8px 20px; border-radius: 0 0 8px 8px; font-size: 20px; transition: transform 0.25s; border-bottom: 2px solid var(--violet); }
-.hud-radio.show { transform: translateX(-50%) translateY(-20px); }
+.hud-toast { position: absolute; top: 120px; right: 24px; background: var(--panel); border-right: 3px solid var(--neon); padding: 10px 16px; font-size: 19px; max-width: 360px; transform: translateX(30px); opacity: 0; transition: transform 0.25s, opacity 0.25s; }
+.hud-toast.show { transform: translateX(0); opacity: 1; }
+.hud-radio { position: absolute; top: 20px; left: 50%; opacity: 0; transform: translateX(-50%) translateY(-120%); background: var(--panel); padding: 8px 20px; border-radius: 0 0 8px 8px; font-size: 20px; transition: transform 0.25s; border-bottom: 2px solid var(--violet); }
+.hud-radio.show { opacity: 1; transform: translateX(-50%) translateY(-20px); }
 .hud-assist { position: absolute; right: 290px; bottom: 26px; font-size: 14px; color: rgba(255,255,255,0.55); letter-spacing: 1px; }
 
 /* ---------- Minimap ---------- */

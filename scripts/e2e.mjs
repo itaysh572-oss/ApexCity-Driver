@@ -30,12 +30,12 @@ async function findChromium() {
 }
 
 const port = 4173 + Math.floor(Math.random() * 400);
-const server = spawn('npx', ['vite', 'preview', '--port', String(port), '--strictPort'], { stdio: 'pipe' });
+const server = spawn('npx', ['vite', 'preview', '--host', '127.0.0.1', '--port', String(port), '--strictPort', '--bypass-lock'], { stdio: 'pipe', detached: true });
 let serverOut = '';
 server.stdout.on('data', (d) => (serverOut += d));
 server.stderr.on('data', (d) => (serverOut += d));
-const base = `http://localhost:${port}/`;
-for (let i = 0; i < 60; i++) {
+const base = `http://127.0.0.1:${port}/`;
+for (let i = 0; i < 160; i++) {
   try {
     const r = await fetch(base);
     if (r.ok) break;
@@ -108,6 +108,6 @@ if (realErrors.length) {
   fail(`${realErrors.length} console errors`);
 }
 await browser.close();
-server.kill();
+try { process.kill(-server.pid, 'SIGTERM'); } catch { server.kill(); }
 console.log(failed ? 'E2E FAILED' : 'E2E PASSED');
 process.exit(failed ? 1 : 0);

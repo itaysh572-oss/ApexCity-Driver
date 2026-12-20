@@ -1,0 +1,332 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { Rng } from '../core/rng';
+import type { ExtraProp } from './buildings';
+import type { CityData } from './cityGen';
+import { nodeRadius } from './roads';
+
+/** Instanced static props: street lights, trees, palms, containers, benches, rooftop clutter, etc. */
+export interface PropUniforms {
+  uNight: { value: number };
+}
+
+export interface StreetLight {
+  x: number;
+  z: number;
+  y: number;
+  yaw: number;
+}
+
+function mergeAll(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const list = parts.map((p) => {
+    const g = p.index ? p.toNonIndexed() : p;
+    for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
+    return g;
+  });
+  return mergeGeometries(list)!;
+}
+
+function makeInstanced(geo: THREE.BufferGeometry, mat: THREE.Material, mats: THREE.Matrix4[], colors?: THREE.Color[], shadow = false) {
+  const m = new THREE.InstancedMesh(geo, mat, Math.max(1, mats.length));
+  m.count = mats.length;
+  for (let i = 0; i < mats.length; i++) {
+    m.setMatrixAt(i, mats[i]!);
+    if (colors) m.setColorAt(i, colors[i]!);
+  }
+  m.instanceMatrix.needsUpdate = true;
+  if (m.instanceColor) m.instanceColor.needsUpdate = true;
+  m.castShadow = shadow;
+  m.receiveShadow = false;
+  m.computeBoundingSphere();
+  m.frustumCulled = false;
+  return m;
+}
+
+const _m = new THREE.Matrix4();
+const _q = new THREE.Quaternion();
+const _s = new THREE.Vector3();
+const _p = new THREE.Vector3();
+const UP = new THREE.Vector3(0, 1, 0);
+function mat(x: number, y: number, z: number, yaw = 0, s = 1, sy = s): THREE.Matrix4 {
+  return new THREE.Matrix4().compose(_p.set(x, y, z), _q.setFromAxisAngle(UP, yaw), _s.set(s, sy, s));
+}
+
+export class Props {
+  group = new THREE.Group();
+  lights: StreetLight[] = [];
+  lampHeadMat: THREE.MeshStandardMaterial;
+  poolMat: THREE.MeshBasicMaterial;
+  neonMats: THREE.MeshStandardMaterial[] = [];
+  trees: { x: number; z: number }[] = [];
+
+  constructor(city: CityData, extras: ExtraProp[], heightAt: (x: number, z: number) => number) {
+    const rng = new Rng(77);
+    const metal = new THREE.MeshStandardMaterial({ color: 0x3a3f46, metalness: 0.7, roughness: 0.45 });
+    this.lampHeadMat = new THREE.MeshStandardMaterial({ color: 0xfff4d8, emissive: 0xffc878, emissiveIntensity: 0.0 });
+    this.poolMat = new THREE.MeshBasicMaterial({
+      color: 0xffb860,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      map: radialTexture(),
+    });
+
+    // ---------- Street lights along every road ----------
+    const poleMats: THREE.Matrix4[] = [];
+    const poolMats: THREE.Matrix4[] = [];
+    for (const e of city.edges) {
+      if (e.removed) continue;
+      const spacing = e.kind === 'highway' ? 40 : e.kind === 'canyon' ? 60 : 34;
+      const pts = e.points;
+      let acc = spacing * 0.5;
+      const ra = nodeRadius(city, city.nodes[e.a]!) + 6;
+      const rb = nodeRadius(city, city.nodes[e.b]!) + 6;
+      let travelled = 0;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i]!;
+        const b = pts[i + 1]!;
+        const L = Math.hypot(b.x - a.x, b.z - a.z);
+        while (acc < L) {
+          const t = acc / L;
+          const s = travelled + acc;
+          if (s > ra && s < e.length - rb) {
+            const x = a.x + (b.x - a.x) * t;
+            const z = a.z + (b.z - a.z) * t;
+            const y = a.y + (b.y - a.y) * t;
+            const dx = (b.x - a.x) / L;
+            const dz = (b.z - a.z) / L;
+            const side = Math.floor(s / spacing) % 2 === 0 ? 1 : -1;
+            if (e.kind === 'canyon' && side < 0) {
+              acc += spacing;
+              continue;
+            }
+            const off = e.width / 2 + 1.2;
+            const px = x + -dz * off * side;
+            const pz = z + dx * off * side;
+            const yaw = Math.atan2(dz * side, -dx * side) + Math.PI / 2;
+            const baseY = e.kind === 'canyon' ? y : 0.15;
+            poleMats.push(mat(px, baseY, pz, Math.atan2(-(-dz * side), -(dx * side))));
+            this.lights.push({ x: px, z: pz, y: baseY, yaw });
+            const hx = px - -dz * side * 2.2;
+            const hz = pz - dx * side * 2.2;
+            poolMats.push(mat(hx, baseY + 0.06 - (e.kind === 'canyon' ? 0 : 0.1), hz, 0, 1));
+          }
+          acc += spacing;
+        }
+        acc -= L;
+        travelled += L;
+      }
+    }
+    // pole geometry: vertical pole + arm pointing +z (local), head at arm end
+    const pole = new THREE.CylinderGeometry(0.09, 0.13, 8, 6);
+    pole.translate(0, 4, 0);
+    const arm = new THREE.BoxGeometry(0.08, 0.08, 2.4);
+    arm.translate(0, 7.9, 1.1);
+    const head = new THREE.BoxGeometry(0.35, 0.12, 0.7);
+    head.translate(0, 7.8, 2.2);
+    this.group.add(makeInstanced(mergeAll([pole, arm]), metal, poleMats, undefined, true));
+    this.group.add(makeInstanced(head, this.lampHeadMat, poleMats));
+    const pool = new THREE.PlaneGeometry(14, 14);
+    pool.rotateX(-Math.PI / 2);
+    const poolMesh = makeInstanced(pool, this.poolMat, poolMats);
+    poolMesh.renderOrder = 2;
+    this.group.add(poolMesh);
+
+    // ---------- Vegetation ----------
+    const treeMats: THREE.Matrix4[] = [];
+    const treeCols: THREE.Color[] = [];
+    const palmMats: THREE.Matrix4[] = [];
+    for (const ex of extras) {
+      if (ex.kind === 'tree') {
+        treeMats.push(mat(ex.x, ex.y, ex.z, ex.yaw, ex.s));
+        treeCols.push(new THREE.Color().setHSL(0.25 + rng.range(-0.04, 0.05), 0.45, 0.25 + rng.range(-0.05, 0.05)));
+        this.trees.push({ x: ex.x, z: ex.z });
+      } else if (ex.kind === 'palm') {
+        palmMats.push(mat(ex.x, ex.y, ex.z, ex.yaw, ex.s));
+        this.trees.push({ x: ex.x, z: ex.z });
+      }
+    }
+    // Palms along Sunset Boulevard and pine trees on the hills
+    for (const e of city.edges) {
+      if (e.removed || e.kind !== 'boulevard') continue;
+      const a = e.points[0]!;
+      const b = e.points[e.points.length - 1]!;
+      const L = e.length;
+      for (let s = 10; s < L - 10; s += 22) {
+        const t = s / L;
+        palmMats.push(mat(a.x + (b.x - a.x) * t, 0.15, a.z + (b.z - a.z) * t + e.width / 2 + 3.5, rng.range(0, 6), rng.range(0.9, 1.25)));
+        palmMats.push(mat(a.x + (b.x - a.x) * t + 11, 0.15, a.z + (b.z - a.z) * t + 22, rng.range(0, 6), rng.range(0.9, 1.3)));
+      }
+    }
+    const pineMats: THREE.Matrix4[] = [];
+    for (let i = 0; i < 2600; i++) {
+      const x = rng.range(-1500, 1500);
+      const z = rng.range(-1580, -820);
+      const y = heightAt(x, z);
+      if (y < 3 || y > 230) continue;
+      // keep off the canyon road
+      let near = false;
+      for (const e of city.edges) {
+        if (e.kind !== 'canyon') continue;
+        for (let k = 0; k < e.points.length; k += 3) {
+          const p = e.points[k]!;
+          if (Math.abs(p.x - x) < 14 && Math.abs(p.z - z) < 14) {
+            near = true;
+            break;
+          }
+        }
+        if (near) break;
+      }
+      if (near) continue;
+      pineMats.push(mat(x, y - 0.3, z, rng.range(0, 6), rng.range(0.8, 1.6)));
+    }
+    const trunk = new THREE.CylinderGeometry(0.18, 0.28, 3, 6);
+    trunk.translate(0, 1.5, 0);
+    const crown = new THREE.IcosahedronGeometry(2.4, 0);
+    crown.translate(0, 4.3, 0);
+    const barkMat = new THREE.MeshStandardMaterial({ color: 0x5a4130, roughness: 0.9 });
+    const leafMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, flatShading: true });
+    this.group.add(makeInstanced(trunk, barkMat, treeMats, undefined, true));
+    this.group.add(makeInstanced(crown, leafMat, treeMats, treeCols, true));
+
+    // palm: curved trunk segments + fronds
+    const palmTrunk: THREE.BufferGeometry[] = [];
+    for (let k = 0; k < 6; k++) {
+      const seg = new THREE.CylinderGeometry(0.17 - k * 0.012, 0.2 - k * 0.012, 1.5, 6);
+      seg.translate(k * k * 0.03, 0.75 + k * 1.45, 0);
+      palmTrunk.push(seg);
+    }
+    const fronds: THREE.BufferGeometry[] = [];
+    for (let k = 0; k < 7; k++) {
+      const f = new THREE.BoxGeometry(0.5, 0.05, 3.4);
+      f.translate(0, 0, 1.7);
+      f.rotateX(0.45);
+      f.rotateY((k / 7) * Math.PI * 2);
+      f.translate(0.75, 8.8, 0);
+      fronds.push(f);
+    }
+    this.group.add(makeInstanced(mergeAll(palmTrunk), new THREE.MeshStandardMaterial({ color: 0x7a6248, roughness: 0.9 }), palmMats, undefined, true));
+    this.group.add(makeInstanced(mergeAll(fronds), new THREE.MeshStandardMaterial({ color: 0x3f7a35, roughness: 0.8, side: THREE.DoubleSide }), palmMats, undefined, true));
+    // pine
+    const pine = new THREE.ConeGeometry(2.2, 7, 7);
+    pine.translate(0, 5, 0);
+    const pineTrunk = new THREE.CylinderGeometry(0.2, 0.3, 2, 5);
+    pineTrunk.translate(0, 1, 0);
+    this.group.add(makeInstanced(mergeAll([pine]), new THREE.MeshStandardMaterial({ color: 0x2c4a2a, roughness: 0.9, flatShading: true }), pineMats, undefined, false));
+    this.group.add(makeInstanced(pineTrunk, barkMat, pineMats));
+
+    // ---------- Containers / tanks / chimneys / rooftop clutter / benches ----------
+    const contMats: THREE.Matrix4[] = [];
+    const contCols: THREE.Color[] = [];
+    const tankMats: THREE.Matrix4[] = [];
+    const chimMats: THREE.Matrix4[] = [];
+    const antMats: THREE.Matrix4[] = [];
+    const acMats: THREE.Matrix4[] = [];
+    const heliMats: THREE.Matrix4[] = [];
+    const benchMats: THREE.Matrix4[] = [];
+    const fountainMats: THREE.Matrix4[] = [];
+    for (const ex of extras) {
+      switch (ex.kind) {
+        case 'container':
+          contMats.push(mat(ex.x, ex.y, ex.z, ex.yaw));
+          contCols.push(new THREE.Color(ex.color ?? 0x888888));
+          break;
+        case 'tank':
+          tankMats.push(mat(ex.x, ex.y, ex.z, 0, ex.s));
+          break;
+        case 'chimney':
+          chimMats.push(mat(ex.x, ex.y, ex.z, 0, 1, ex.s));
+          break;
+        case 'antenna':
+          antMats.push(mat(ex.x, ex.y, ex.z, 0, 1, ex.s));
+          break;
+        case 'ac':
+          acMats.push(mat(ex.x, ex.y, ex.z, rng.range(0, 3)));
+          break;
+        case 'helipad':
+          heliMats.push(mat(ex.x, ex.y + 0.05, ex.z));
+          break;
+        case 'bench':
+          benchMats.push(mat(ex.x, ex.y, ex.z, ex.yaw));
+          break;
+        case 'fountain':
+          fountainMats.push(mat(ex.x, ex.y, ex.z));
+          break;
+      }
+    }
+    const containerGeo = new THREE.BoxGeometry(2.44, 2.59, 12.2);
+    containerGeo.translate(0, 1.3, 0);
+    this.group.add(makeInstanced(containerGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, metalness: 0.3, map: ribbedTexture() }), contMats, contCols, true));
+    const tankGeo = new THREE.CylinderGeometry(6, 6, 9, 16);
+    tankGeo.translate(0, 4.5, 0);
+    this.group.add(makeInstanced(tankGeo, new THREE.MeshStandardMaterial({ color: 0xd8d8d0, roughness: 0.4, metalness: 0.6 }), tankMats, undefined, true));
+    const chimGeo = new THREE.CylinderGeometry(0.9, 1.3, 22, 10);
+    chimGeo.translate(0, 11, 0);
+    this.group.add(makeInstanced(chimGeo, new THREE.MeshStandardMaterial({ color: 0x8a5a4a, roughness: 0.9 }), chimMats, undefined, true));
+    const antGeo = mergeAll([new THREE.CylinderGeometry(0.15, 0.3, 26, 5).translate(0, 13, 0), new THREE.BoxGeometry(0.8, 0.8, 0.8).translate(0, 26, 0)]);
+    this.group.add(makeInstanced(antGeo, metal, antMats));
+    const acGeo = new THREE.BoxGeometry(2.4, 1.4, 1.6);
+    acGeo.translate(0, 0.7, 0);
+    this.group.add(makeInstanced(acGeo, new THREE.MeshStandardMaterial({ color: 0x9aa0a6, roughness: 0.6, metalness: 0.4 }), acMats));
+    const heliGeo = new THREE.CylinderGeometry(8, 8, 0.1, 24);
+    this.group.add(makeInstanced(heliGeo, new THREE.MeshStandardMaterial({ map: helipadTexture(), roughness: 0.7 }), heliMats));
+    const bench = mergeAll([new THREE.BoxGeometry(1.8, 0.08, 0.5).translate(0, 0.45, 0), new THREE.BoxGeometry(1.8, 0.5, 0.06).translate(0, 0.75, -0.22), new THREE.BoxGeometry(0.08, 0.45, 0.45).translate(-0.8, 0.22, 0), new THREE.BoxGeometry(0.08, 0.45, 0.45).translate(0.8, 0.22, 0)]);
+    this.group.add(makeInstanced(bench, new THREE.MeshStandardMaterial({ color: 0x6a4a30, roughness: 0.8 }), benchMats));
+    const fountain = mergeAll([new THREE.CylinderGeometry(4, 4.3, 0.7, 20).translate(0, 0.35, 0), new THREE.CylinderGeometry(0.5, 0.7, 2.4, 10).translate(0, 1.2, 0), new THREE.CylinderGeometry(1.5, 1.2, 0.3, 14).translate(0, 2.4, 0)]);
+    this.group.add(makeInstanced(fountain, new THREE.MeshStandardMaterial({ color: 0xcfc6b5, roughness: 0.7 }), fountainMats, undefined, true));
+  }
+
+  setNight(night: number): void {
+    this.lampHeadMat.emissiveIntensity = night * 4;
+    this.poolMat.opacity = night * 0.55;
+  }
+}
+
+function radialTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d')!;
+  const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gr.addColorStop(0, 'rgba(255,255,255,1)');
+  gr.addColorStop(0.4, 'rgba(255,255,255,0.45)');
+  gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr;
+  g.fillRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(c);
+  return t;
+}
+
+function ribbedTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d')!;
+  for (let x = 0; x < 64; x += 4) {
+    g.fillStyle = x % 8 === 0 ? '#e8e8e8' : '#b8b8b8';
+    g.fillRect(x, 0, 4, 64);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+function helipadTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#3a3c40';
+  g.fillRect(0, 0, 256, 256);
+  g.strokeStyle = '#f2c21b';
+  g.lineWidth = 10;
+  g.beginPath();
+  g.arc(128, 128, 110, 0, Math.PI * 2);
+  g.stroke();
+  g.fillStyle = '#ffffff';
+  g.font = 'bold 150px sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText('H', 128, 136);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}

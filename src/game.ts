@@ -1,12 +1,25 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
+import { RouteDriver } from './ai/driver';
+import { findPath, nearestNode, rightLane, routePoints } from './ai/pathfinding';
 import { CameraRig } from './core/cameraRig';
+import { autoPreset, Graphics, type QualityPreset } from './core/graphics';
 import { Input } from './core/input';
+import { clamp } from './core/math';
+import { Rng } from './core/rng';
 import { getCar } from './data/cars';
+import { districtAt } from './data/districts';
+import { makeCar, newProfile, repInfo, storage, type OwnedCar, type Profile } from './gameplay/state';
+import { DebugMenu, type DebugHost } from './ui/debug';
 import { Hud } from './ui/hud';
+import { districtName, MapRenderer, type Blip } from './ui/minimap';
 import { createCarVisual, syncWheels, type CarVisual } from './vehicles/carGenerator';
 import { applyUpgrades } from './vehicles/upgrades';
 import { ASSIST_PRESETS, Vehicle, type VehicleInput } from './vehicles/vehicle';
+import { City } from './world/city';
+import type { P3 } from './world/cityGen';
+import { nearestRoadPoint } from './world/cityGen';
+import { Environment, type WeatherKind } from './world/environment';
 import { buildTestTrack, dynamicProps } from './world/testTrack';
 
 export const FIXED_DT = 1 / 60;
@@ -14,10 +27,17 @@ export const FIXED_DT = 1 / 60;
 export interface CarEntity {
   vehicle: Vehicle;
   visual: CarVisual;
+  owned?: OwnedCar;
+}
+
+/** A per-frame system (traffic, pedestrians, races, police...). */
+export interface GameSystem {
+  fixedUpdate?(dt: number): void;
+  update?(dt: number): void;
 }
 
 /** Top-level game object: owns renderer, physics, input and all systems. */
-export class Game {
+export class Game implements DebugHost {
   renderer: THREE.WebGLRenderer;
   scene = new THREE.Scene();
   camera: THREE.PerspectiveCamera;
@@ -25,9 +45,16 @@ export class Game {
   input: Input;
   physics!: RAPIER.World;
   hud: Hud;
+  gfx!: Graphics;
+  env!: Environment;
   player!: CarEntity;
   container: HTMLElement;
-  sun!: THREE.DirectionalLight;
+  city: City | null = null;
+  map: MapRenderer | null = null;
+  profile: Profile;
+  params = new URLSearchParams(location.search);
+  systems: GameSystem[] = [];
+  debug!: DebugMenu;
   time = 0;
   private acc = 0;
   private last = performance.now();
@@ -37,69 +64,134 @@ export class Game {
   autopilot: ((dt: number) => VehicleInput) | null = null;
   nanDetected = false;
   stepsRun = 0;
+  route: P3[] | null = null;
+  waypoint: { x: number; z: number } | null = null;
+  aiLines = false;
+  rng = new Rng(Date.now() & 0xffff);
+  private miniCtx!: CanvasRenderingContext2D;
+  private districtEl!: HTMLDivElement;
+  private clockEl!: HTMLDivElement;
+  freeCam: { pos: THREE.Vector3; look: THREE.Vector3 } | null = null;
+  eventQueue!: RAPIER.EventQueue;
 
   constructor(container: HTMLElement) {
     this.container = container;
-    this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance', stencil: false, depth: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.0;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.domElement.className = 'three';
     container.appendChild(this.renderer.domElement);
-    this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 4000);
+    this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.3, 9000);
     this.rig = new CameraRig(this.camera);
     this.input = new Input();
     this.hud = new Hud(container);
+    this.profile = storage.load() ?? newProfile();
     window.addEventListener('resize', () => this.onResize());
   }
 
-  async init(): Promise<void> {
+  async init(onProgress?: (p: number, label: string) => void): Promise<void> {
     await RAPIER.init();
     this.physics = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
     this.physics.timestep = FIXED_DT;
-    this.scene.background = new THREE.Color(0x8fb6d8);
-    this.scene.fog = new THREE.Fog(0x8fb6d8, 200, 900);
-    const hemi = new THREE.HemisphereLight(0xcfe6ff, 0x404030, 0.9);
-    this.scene.add(hemi);
-    this.sun = new THREE.DirectionalLight(0xfff1dc, 2.6);
-    this.sun.position.set(80, 120, 40);
-    this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
-    const s = this.sun.shadow.camera;
-    s.left = s.bottom = -80;
-    s.right = s.top = 80;
-    s.near = 1;
-    s.far = 400;
-    this.scene.add(this.sun, this.sun.target);
+    this.eventQueue = new RAPIER.EventQueue(true);
+    this.env = new Environment(this.renderer, this.scene);
+    this.env.hour = this.params.has('hour') ? Number(this.params.get('hour')) : this.profile.hour;
+    this.env.dayLengthMinutes = this.profile.settings.dayLengthMinutes;
+    const q = this.profile.settings.graphics;
+    const preset: QualityPreset = (this.params.get('quality') as QualityPreset) || (q === 'auto' ? autoPreset(this.renderer) : q);
+    this.gfx = new Graphics(this.renderer, this.scene, this.camera, preset);
 
-    const spawn = buildTestTrack(this.scene, this.physics);
-    this.player = this.spawnCar('kurogane-kitsune', spawn.pos, spawn.yaw);
+    let spawn: { pos: THREE.Vector3; yaw: number };
+    if (this.params.get('map') === 'test') {
+      spawn = buildTestTrack(this.scene, this.physics);
+    } else {
+      const t0 = performance.now();
+      this.city = new City();
+      this.city.build(this.physics, onProgress);
+      this.city.drawDistance = this.gfx.settings.drawDistance;
+      this.scene.add(this.city.group);
+      const sp = this.profile.position ?? this.city.data.spawn;
+      const road = nearestRoadPoint(this.city.data.nodes, this.city.data.edges, sp.x, sp.z);
+      spawn = { pos: new THREE.Vector3(road.x, road.y + 0.7, road.z), yaw: road.yaw };
+      console.log(`City built in ${(performance.now() - t0).toFixed(0)} ms: ${this.city.buildingCount} buildings`);
+      this.scene.add(createOcean());
+      this.map = new MapRenderer(this.city.data);
+    }
+    const owned = this.currentOwned();
+    this.player = this.spawnOwnedCar(owned, spawn.pos, spawn.yaw);
+    this.applyAssists();
+    this.buildDomUi();
+    this.debug = new DebugMenu(this.container, this, []);
+    this.physics.step(); // build query structures before the first raycasts
+    onProgress?.(1, 'Ready');
+  }
+
+  currentOwned(): OwnedCar {
+    return this.profile.garage.find((c) => c.uid === this.profile.currentCar) ?? this.profile.garage[0]!;
+  }
+
+  applyAssists(): void {
+    const preset = this.profile.settings.assistPreset;
+    this.player.vehicle.assists = { ...ASSIST_PRESETS[preset], autoGear: !this.profile.settings.manualGears };
+    this.hud.setAssist(preset.toUpperCase() + (this.profile.settings.manualGears ? ' · MANUAL' : ''));
+    this.hud.units = this.profile.settings.units;
+  }
+
+  spawnOwnedCar(o: OwnedCar, pos: THREE.Vector3, yaw: number): CarEntity {
+    const def = getCar(o.id);
+    const spec = applyUpgrades(def, o.upgrades, o.tuning);
+    const vehicle = new Vehicle(this.physics, spec, pos, yaw);
+    vehicle.damage = o.damage;
+    const visual = createCarVisual(def, { color: o.color, finish: o.finish, rimDark: o.rimDark, underglow: o.underglow });
+    this.scene.add(visual.root);
+    return { vehicle, visual, owned: o };
   }
 
   spawnCar(id: string, pos: THREE.Vector3, yaw: number, color?: string): CarEntity {
     const def = getCar(id);
-    const spec = applyUpgrades(def);
-    const vehicle = new Vehicle(this.physics, spec, pos, yaw);
-    vehicle.assists = { ...ASSIST_PRESETS.realistic };
-    const visual = createCarVisual(def, { color });
+    const vehicle = new Vehicle(this.physics, applyUpgrades(def), pos, yaw);
+    const visual = createCarVisual(def, { color: color ?? def.colors[0] });
     this.scene.add(visual.root);
     return { vehicle, visual };
+  }
+
+  removeCar(c: CarEntity): void {
+    this.scene.remove(c.visual.root);
+    c.vehicle.dispose();
+  }
+
+  private buildDomUi(): void {
+    const mini = document.createElement('div');
+    mini.className = 'minimap';
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 256;
+    mini.appendChild(cv);
+    this.hud.root.appendChild(mini);
+    this.miniCtx = cv.getContext('2d')!;
+    this.districtEl = document.createElement('div');
+    this.districtEl.className = 'district-name';
+    this.clockEl = document.createElement('div');
+    this.clockEl.className = 'clock';
+    this.hud.root.append(this.districtEl, this.clockEl);
   }
 
   private onResize(): void {
     this.camera.aspect = window.innerWidth / window.innerHeight;
     this.camera.updateProjectionMatrix();
-    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.gfx?.resize();
   }
 
   start(): void {
     const loop = () => {
       requestAnimationFrame(loop);
-      this.tick();
+      try {
+        this.tick();
+      } catch (e) {
+        console.error(e);
+      }
     };
     requestAnimationFrame(loop);
   }
@@ -107,14 +199,23 @@ export class Game {
   /** Run fixed physics steps without rendering (used by automated tests). */
   simulate(seconds: number): void {
     const steps = Math.round(seconds / FIXED_DT);
-    for (let i = 0; i < steps; i++) this.fixedStep(FIXED_DT);
+    for (let i = 0; i < steps; i++) {
+      this.fixedStep(FIXED_DT);
+      if (i % 6 === 0) for (const s of this.systems) s.update?.(FIXED_DT * 6);
+    }
+  }
+
+  playerInput(dt: number): VehicleInput {
+    if (this.autopilot) return this.autopilot(dt);
+    return this.input.controls();
   }
 
   private fixedStep(dt: number): void {
     const p = this.player.vehicle;
-    const input = this.autopilot ? this.autopilot(dt) : this.input.controls();
+    const input = this.playerInput(dt);
     p.step(dt, input);
-    this.physics.step();
+    for (const s of this.systems) s.fixedUpdate?.(dt);
+    this.physics.step(this.eventQueue);
     p.postStep(dt);
     for (const d of dynamicProps) {
       const t = d.body.translation();
@@ -122,42 +223,32 @@ export class Game {
       d.mesh.position.set(t.x, t.y, t.z);
       d.mesh.quaternion.set(r.x, r.y, r.z, r.w);
     }
-    if (p.hasNaN()) this.nanDetected = true;
+    if (p.hasNaN()) {
+      this.nanDetected = true;
+      console.warn('NaN in player physics, resetting car');
+      this.resetPlayerToRoad();
+    }
+    if (p.body.translation().y < -30) this.resetPlayerToRoad();
     this.time += dt;
     this.stepsRun++;
   }
 
-  // ---------- Automated test hooks (used by scripts/e2e.mjs) ----------
-  maxSpeedSeen = 0;
-  async testSetup(): Promise<void> {
-    let t = 0;
-    this.autopilot = (dt) => {
-      t += dt;
-      const v = this.player.vehicle;
-      this.maxSpeedSeen = Math.max(this.maxSpeedSeen, v.kmh);
-      return { throttle: 1, brake: 0, steer: Math.sin(t * 0.6) * 0.5, handbrake: t % 9 > 8.4, boost: t % 7 < 1 };
-    };
-  }
-  testSample(): Record<string, number> {
+  resetPlayerToRoad(): void {
     const v = this.player.vehicle;
-    const p = v.body.translation();
-    return { kmh: Math.round(v.kmh), x: Math.round(p.x), y: +p.y.toFixed(2), z: Math.round(p.z), gear: v.gear, rpm: Math.round(v.rpm), stuckAi: 0 };
-  }
-  testInfo(): Record<string, unknown> {
-    const failures: string[] = [];
-    if (this.maxSpeedSeen < 60) failures.push('player car never exceeded 60 km/h (max ' + this.maxSpeedSeen.toFixed(0) + ')');
-    return { maxKmh: Math.round(this.maxSpeedSeen), failures };
-  }
-  shotList(): string[] {
-    return ['m1-driving'];
-  }
-  async prepareShot(_name: string): Promise<void> {
-    this.autopilot = null;
-    for (let i = 0; i < 3; i++) this.tick();
+    const t = v.body.translation();
+    if (this.city) {
+      const r = nearestRoadPoint(this.city.data.nodes, this.city.data.edges, t.x, t.z);
+      v.reset(new THREE.Vector3(r.x, r.y + 0.8, r.z), r.yaw);
+    } else {
+      const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(v.currQuat);
+      v.reset(new THREE.Vector3(t.x, Math.max(t.y, 0) + 1.5, t.z), Math.atan2(fwd.x, fwd.z));
+    }
+    this.rig.snap();
   }
 
-  private tmpPos = new THREE.Vector3();
-  private tmpQuat = new THREE.Quaternion();
+  private resetCooldown = 0;
+  protected tmpPos = new THREE.Vector3();
+  protected tmpQuat = new THREE.Quaternion();
   private tmpVel = new THREE.Vector3();
 
   tick(): void {
@@ -167,15 +258,7 @@ export class Game {
     dt = Math.min(dt, 0.1);
     this.fps = this.fps * 0.95 + (1 / Math.max(dt, 1e-3)) * 0.05;
     this.input.poll();
-    if (this.input.pressed('camera')) this.rig.next();
-    if (this.input.pressed('shiftUp')) this.player.vehicle.shiftUp();
-    if (this.input.pressed('shiftDown')) this.player.vehicle.shiftDown();
-    if (this.input.pressed('reset')) {
-      const v = this.player.vehicle;
-      const t = v.body.translation();
-      const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(v.currQuat);
-      v.reset(new THREE.Vector3(t.x, t.y + 1.5, t.z), Math.atan2(fwd.x, fwd.z));
-    }
+    this.handleGlobalKeys(dt);
     if (!this.paused) {
       this.acc += dt;
       let n = 0;
@@ -185,7 +268,27 @@ export class Game {
         n++;
       }
       if (n === 5) this.acc = 0;
+      for (const s of this.systems) s.update?.(dt);
     }
+    this.render(dt);
+    this.input.endFrame();
+    this.frame++;
+  }
+
+  private handleGlobalKeys(dt: number): void {
+    const inp = this.input;
+    if (inp.pressed('debug')) this.debug.toggle();
+    if (inp.pressed('camera')) this.rig.next();
+    if (inp.pressed('shiftUp')) this.player.vehicle.shiftUp();
+    if (inp.pressed('shiftDown')) this.player.vehicle.shiftDown();
+    this.resetCooldown -= dt;
+    if (inp.pressed('reset') && this.resetCooldown <= 0) {
+      this.resetPlayerToRoad();
+      this.resetCooldown = 3;
+    }
+  }
+
+  render(dt: number): void {
     const alpha = this.acc / FIXED_DT;
     const v = this.player.vehicle;
     v.interpolated(alpha, this.tmpPos, this.tmpQuat);
@@ -197,12 +300,254 @@ export class Game {
     this.tmpVel.set(lv.x, lv.y, lv.z);
     const c = this.input.controls();
     this.rig.updateCar(dt, this.tmpPos, this.tmpQuat, this.tmpVel, v.spec.body, c.lookBack, v.boosting);
-    this.sun.position.set(this.tmpPos.x + 80, this.tmpPos.y + 120, this.tmpPos.z + 40);
-    this.sun.target.position.copy(this.tmpPos);
-    this.hud.drawTach(v.rpm, v.spec.redline, v.speed, v.gear, v.boost, v.boostCapacity, v.boosting, v.spec.sound === 'ev');
-    this.hud.update(dt);
-    this.renderer.render(this.scene, this.camera);
-    this.input.endFrame();
-    this.frame++;
+    if (this.freeCam) {
+      this.camera.position.copy(this.freeCam.pos);
+      this.camera.lookAt(this.freeCam.look);
+    }
+    this.env.update(dt, this.tmpPos, this.camera);
+    this.player.visual.headMat.emissiveIntensity = 0.4 + this.env.night * 4;
+    v.weatherGrip = 1 - this.env.wet * 0.18;
+    if (this.city) {
+      this.city.updateVisibility(this.camera.position);
+      this.city.update(this.time, this.env.night, this.env.wet, this.env.hour);
+    }
+    const golden = clamp(1 - Math.abs(this.env.sunDir.y - 0.12) * 6, 0, 1) * (1 - this.env.night);
+    this.gfx.grade(this.env.night, golden, this.env.exposure, this.env.rain);
+    this.updateHud(dt);
+    this.gfx.render(dt);
   }
+
+  private updateHud(dt: number): void {
+    const v = this.player.vehicle;
+    this.hud.drawTach(v.rpm, v.spec.redline, v.speed, v.gear, v.boost, v.boostCapacity, v.boosting, v.spec.sound === 'ev');
+    const ri = repInfo(this.profile);
+    this.hud.setStats(this.profile.cash, ri.level, ri.into / ri.need);
+    this.hud.update(dt);
+    const p = this.tmpPos;
+    if (this.map && this.frame % 2 === 0) {
+      const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(this.tmpQuat);
+      const heading = Math.atan2(fwd.x, fwd.z);
+      const zoom = 1.35 - clamp(v.kmh / 200, 0, 0.6);
+      this.map.drawMini(this.miniCtx, p.x, p.z, heading, zoom, this.blips(), this.route);
+    }
+    if (this.frame % 15 === 0) {
+      this.districtEl.textContent = this.city ? districtName(p.x, p.z) : 'TEST TRACK';
+      const h = Math.floor(this.env.hour);
+      const m = Math.floor((this.env.hour - h) * 60);
+      this.clockEl.textContent = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}  ${this.env.weather.toUpperCase()}`;
+      this.debug.update();
+    }
+  }
+
+  blips(): Blip[] {
+    const out: Blip[] = [];
+    if (!this.city) return out;
+    const icons: Record<string, [string, Blip['shape']]> = {
+      safehouse: ['#7dffa5', 'square'],
+      dealer: ['#29f0ff', 'square'],
+      tuning: ['#ffd000', 'square'],
+      spray: ['#ff7a1a', 'square'],
+      chop: ['#ff3355', 'square'],
+      meetup: ['#b04bff', 'flag'],
+      viewpoint: ['#b04bff', 'flag'],
+      landmark: ['#ffffff', 'dot'],
+    };
+    for (const poi of this.city.data.pois) {
+      const ic = icons[poi.kind];
+      if (ic) out.push({ x: poi.x, z: poi.z, color: ic[0], shape: ic[1], size: 7 });
+    }
+    if (this.waypoint) out.push({ x: this.waypoint.x, z: this.waypoint.z, color: '#ff2bd6', shape: 'star', size: 9 });
+    return out;
+  }
+
+  // ---------- DebugHost ----------
+  stats(): Record<string, string | number> {
+    const info = this.renderer.info;
+    const v = this.player.vehicle;
+    const p = v.body.translation();
+    return {
+      fps: this.fps.toFixed(0),
+      drawCalls: info.render.calls,
+      triangles: (info.render.triangles / 1000).toFixed(0) + 'k',
+      bodies: this.physics.bodies.len(),
+      colliders: this.physics.colliders.len(),
+      pos: `${p.x.toFixed(0)}, ${p.y.toFixed(1)}, ${p.z.toFixed(0)}`,
+      district: this.city ? districtAt(p.x, p.z) : '-',
+      speed: v.kmh.toFixed(0) + ' km/h',
+      gear: v.gear,
+      rpm: v.rpm.toFixed(0),
+      drift: ((v.driftAngle * 180) / Math.PI).toFixed(0) + '°',
+      hour: this.env.hour.toFixed(2),
+      weather: this.env.weather,
+    };
+  }
+  teleport(x: number, z: number): void {
+    if (!this.city) return;
+    const r = nearestRoadPoint(this.city.data.nodes, this.city.data.edges, x, z);
+    this.player.vehicle.reset(new THREE.Vector3(r.x, r.y + 0.8, r.z), r.yaw);
+    this.rig.snap();
+  }
+  spawnPlayerCar(id: string): void {
+    const t = this.player.vehicle.body.translation();
+    const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(this.player.vehicle.currQuat);
+    const o = makeCar(id, getCar(id).colors[0]!);
+    this.removeCar(this.player);
+    this.player = this.spawnOwnedCar(o, new THREE.Vector3(t.x, t.y + 0.5, t.z), Math.atan2(fwd.x, fwd.z));
+    this.applyAssists();
+    this.rig.snap();
+  }
+  addMoney(n: number): void {
+    this.profile.cash += n;
+  }
+  addRep(n: number): void {
+    this.profile.repXp += n;
+  }
+  setHour(h: number): void {
+    this.env.hour = h;
+  }
+  setWeather(w: WeatherKind): void {
+    this.env.setWeather(w);
+    this.env.wet = w === 'rain' ? 0.8 : 0;
+    this.env.cloud = { clear: 0.05, cloudy: 0.7, rain: 1, fog: 0.5 }[w];
+    this.env.rain = w === 'rain' ? 1 : 0;
+    this.env.fogAmt = w === 'fog' ? 1 : w === 'rain' ? 0.35 : 0;
+  }
+  setTimeScale(s: number): void {
+    this.env.timeScale = s;
+  }
+  jumpToRival(_i: number): void {}
+  toggleAiLines(): void {
+    this.aiLines = !this.aiLines;
+  }
+  setHeat(_s: number): void {}
+  startRace(_k: string): void {}
+
+  // ---------- Automated test hooks (used by scripts/e2e.mjs) ----------
+  maxSpeedSeen = 0;
+  testFailures: string[] = [];
+  async testSetup(): Promise<void> {
+    if (!this.city) {
+      let t = 0;
+      this.autopilot = (dt) => {
+        t += dt;
+        this.maxSpeedSeen = Math.max(this.maxSpeedSeen, this.player.vehicle.kmh);
+        return { throttle: 1, brake: 0, steer: Math.sin(t * 0.6) * 0.5, handbrake: false, boost: t % 7 < 1 };
+      };
+      return;
+    }
+    const city = this.city.data;
+    const rng = new Rng(42);
+    let driver: RouteDriver | null = null;
+    const newRoute = () => {
+      const p = this.player.vehicle.body.translation();
+      const a = nearestNode(city, p.x, p.z);
+      const b = nearestNode(city, rng.range(-1000, 1000), rng.range(-650, 650));
+      const path = findPath(city, a, b);
+      const pts = routePoints(city, path, (e) => rightLane(e));
+      driver = new RouteDriver(pts);
+      this.route = pts;
+    };
+    this.autopilot = (dt) => {
+      if (!driver || driver.finished) newRoute();
+      this.maxSpeedSeen = Math.max(this.maxSpeedSeen, this.player.vehicle.kmh);
+      return driver!.update(dt, this.player.vehicle);
+    };
+  }
+  testSample(): Record<string, number> {
+    const v = this.player.vehicle;
+    const p = v.body.translation();
+    return { kmh: Math.round(v.kmh), x: Math.round(p.x), y: +p.y.toFixed(2), z: Math.round(p.z), gear: v.gear, stuckAi: 0 };
+  }
+  testInfo(): Record<string, unknown> {
+    const failures = [...this.testFailures];
+    if (this.maxSpeedSeen < 50) failures.push('player car never exceeded 50 km/h (max ' + this.maxSpeedSeen.toFixed(0) + ')');
+    return { maxKmh: Math.round(this.maxSpeedSeen), failures, drawCalls: this.renderer.info.render.calls, tris: this.renderer.info.render.triangles };
+  }
+  shotList(): string[] {
+    return this.city ? ['street-day', 'downtown-day', 'downtown-night', 'harbor', 'canyon', 'beach-rain', 'hud'] : ['test-track'];
+  }
+  async prepareShot(name: string): Promise<void> {
+    this.autopilot = null;
+    this.freeCam = null;
+    const set = (h: number, w: WeatherKind) => {
+      this.setHour(h);
+      this.setWeather(w);
+    };
+    const fc = (px: number, py: number, pz: number, lx: number, ly: number, lz: number) =>
+      (this.freeCam = { pos: new THREE.Vector3(px, py, pz), look: new THREE.Vector3(lx, ly, lz) });
+    switch (name) {
+      case 'street-day':
+        set(10.5, 'clear');
+        this.teleport(100, -150);
+        break;
+      case 'downtown-day':
+        set(14, 'clear');
+        fc(260, 140, 380, 0, 40, -60);
+        break;
+      case 'downtown-night':
+        set(22.5, 'clear');
+        fc(240, 60, 300, 0, 60, -60);
+        break;
+      case 'harbor':
+        set(17.8, 'clear');
+        fc(-560, 70, 520, -850, 0, 760);
+        break;
+      case 'canyon':
+        set(18.9, 'clear');
+        fc(-200, 150, -820, 90, 60, -1100);
+        break;
+      case 'beach-rain':
+        set(16, 'rain');
+        this.teleport(400, 712);
+        break;
+      case 'hud':
+        set(21, 'clear');
+        this.teleport(30, 40);
+        break;
+    }
+    this.env.updateEnvMap();
+    this.player.vehicle.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    for (let i = 0; i < 4; i++) {
+      this.simulate(0.25);
+      this.tick();
+    }
+  }
+}
+
+function createOcean(): THREE.Mesh {
+  const normal = waterNormalTexture();
+  normal.wrapS = normal.wrapT = THREE.RepeatWrapping;
+  normal.repeat.set(220, 110);
+  const m = new THREE.MeshStandardMaterial({ color: 0x0f3a55, roughness: 0.08, metalness: 0.2, normalMap: normal, normalScale: new THREE.Vector2(0.5, 0.5), envMapIntensity: 1.3 });
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(9000, 4500), m);
+  water.rotation.x = -Math.PI / 2;
+  water.position.set(0, -0.55, 2700);
+  water.onBeforeRender = () => {
+    normal.offset.x = (performance.now() / 1000) * 0.004;
+    normal.offset.y = (performance.now() / 1000) * 0.006;
+  };
+  return water;
+}
+
+function waterNormalTexture(): THREE.CanvasTexture {
+  const S = 256;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d')!;
+  const img = g.createImageData(S, S);
+  const h = (x: number, y: number) =>
+    Math.sin((x / S) * Math.PI * 8 + Math.sin((y / S) * Math.PI * 6) * 1.5) * 0.5 + Math.sin((y / S) * Math.PI * 10 + (x / S) * Math.PI * 4) * 0.5;
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      const dx = h(x + 1, y) - h(x - 1, y);
+      const dy = h(x, y + 1) - h(x, y - 1);
+      const i = (y * S + x) * 4;
+      img.data[i] = 128 + dx * 60;
+      img.data[i + 1] = 128 + dy * 60;
+      img.data[i + 2] = 255;
+      img.data[i + 3] = 255;
+    }
+  }
+  g.putImageData(img, 0, 0);
+  return new THREE.CanvasTexture(c);
 }

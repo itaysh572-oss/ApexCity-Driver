@@ -275,7 +275,7 @@ function buildTemplate(def: CarDef): Template {
   }
 
   // Kit parts
-  const deckZ = (zcr + zr) / 2;
+
   const sp = B.spoiler ?? 'none';
   if (sp === 'lip') bodyParts.push(box(W * 0.8, 0.05, 0.18, 0, tailY + 0.02, zr + 0.12));
   if (sp === 'ducktail') bodyParts.push(box(W * 0.86, 0.08, 0.25, 0, tailY + 0.03, zr + 0.14, -0.35));

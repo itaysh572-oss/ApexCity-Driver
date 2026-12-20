@@ -1,0 +1,117 @@
+import {
+  BloomEffect,
+  BrightnessContrastEffect,
+  EffectComposer,
+  EffectPass,
+  HueSaturationEffect,
+  RenderPass,
+  SMAAEffect,
+  ToneMappingEffect,
+  ToneMappingMode,
+  VignetteEffect,
+} from 'postprocessing';
+import * as THREE from 'three';
+
+/** Rendering quality presets and the post-processing chain. */
+export type QualityPreset = 'low' | 'medium' | 'high' | 'ultra';
+
+export interface GraphicsSettings {
+  preset: QualityPreset;
+  shadows: boolean;
+  shadowRes: number;
+  bloom: boolean;
+  postFx: boolean;
+  drawDistance: number;
+  trafficDensity: number;
+  pedDensity: number;
+  resolutionScale: number;
+  antialias: boolean;
+}
+
+export const PRESETS: Record<QualityPreset, GraphicsSettings> = {
+  low: { preset: 'low', shadows: false, shadowRes: 1024, bloom: false, postFx: false, drawDistance: 500, trafficDensity: 0.5, pedDensity: 0.5, resolutionScale: 0.75, antialias: false },
+  medium: { preset: 'medium', shadows: true, shadowRes: 1024, bloom: true, postFx: true, drawDistance: 750, trafficDensity: 0.8, pedDensity: 0.8, resolutionScale: 1, antialias: true },
+  high: { preset: 'high', shadows: true, shadowRes: 2048, bloom: true, postFx: true, drawDistance: 1000, trafficDensity: 1, pedDensity: 1, resolutionScale: 1, antialias: true },
+  ultra: { preset: 'ultra', shadows: true, shadowRes: 4096, bloom: true, postFx: true, drawDistance: 1400, trafficDensity: 1.25, pedDensity: 1.25, resolutionScale: 1.25, antialias: true },
+};
+
+export function autoPreset(renderer: THREE.WebGLRenderer): QualityPreset {
+  const gl = renderer.getContext();
+  const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+  const name = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : '';
+  if (/swiftshader|llvmpipe|software/i.test(name)) return 'low';
+  if (/intel|mali|adreno|apple m1|iris/i.test(name)) return 'medium';
+  if (/rtx|radeon rx|apple m[2-9]|nvidia/i.test(name)) return 'high';
+  return 'medium';
+}
+
+export class Graphics {
+  composer: EffectComposer;
+  bloom: BloomEffect;
+  vignette: VignetteEffect;
+  hue: HueSaturationEffect;
+  bc: BrightnessContrastEffect;
+  tone: ToneMappingEffect;
+  settings: GraphicsSettings;
+  private renderPass: RenderPass;
+  private effectPass: EffectPass;
+  private plainPass: EffectPass;
+
+  constructor(
+    public renderer: THREE.WebGLRenderer,
+    public scene: THREE.Scene,
+    public camera: THREE.PerspectiveCamera,
+    preset: QualityPreset,
+  ) {
+    this.settings = { ...PRESETS[preset] };
+    this.composer = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType });
+    this.renderPass = new RenderPass(scene, camera);
+    this.composer.addPass(this.renderPass);
+    this.bloom = new BloomEffect({ intensity: 1.1, luminanceThreshold: 0.82, luminanceSmoothing: 0.25, mipmapBlur: true, radius: 0.7 });
+    this.vignette = new VignetteEffect({ offset: 0.3, darkness: 0.55 });
+    this.hue = new HueSaturationEffect({ saturation: 0.08 });
+    this.bc = new BrightnessContrastEffect({ contrast: 0.06 });
+    this.tone = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC });
+    const smaa = new SMAAEffect();
+    this.effectPass = new EffectPass(camera, this.bloom, smaa, this.hue, this.bc, this.tone, this.vignette);
+    this.plainPass = new EffectPass(camera, this.tone);
+    this.composer.addPass(this.effectPass);
+    this.composer.addPass(this.plainPass);
+    renderer.toneMapping = THREE.NoToneMapping;
+    this.apply();
+  }
+
+  apply(): void {
+    const s = this.settings;
+    this.effectPass.enabled = s.postFx;
+    this.plainPass.enabled = !s.postFx;
+    this.bloom.blendMode.opacity.value = s.bloom ? 1 : 0;
+    this.renderer.shadowMap.enabled = s.shadows;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2) * s.resolutionScale);
+    this.resize();
+  }
+
+  setPreset(p: QualityPreset): void {
+    this.settings = { ...PRESETS[p] };
+    this.apply();
+  }
+
+  resize(): void {
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.composer.setSize(window.innerWidth, window.innerHeight);
+  }
+
+  /** Time-of-day colour grading: warm golden hour, cool blue hour, saturated neon nights. */
+  grade(night: number, golden: number, exposure: number, rain: number): void {
+    this.hue.saturation = 0.08 + night * 0.12 - rain * 0.15 + golden * 0.08;
+    this.bc.contrast = 0.06 + night * 0.06;
+    this.bc.brightness = -0.01 + golden * 0.01;
+    this.renderer.toneMappingExposure = exposure;
+    (this.tone as any).exposure = exposure;
+    this.bloom.intensity = 0.7 + night * 1.1;
+  }
+
+  render(dt: number): void {
+    this.composer.render(dt);
+  }
+}

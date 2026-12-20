@@ -4,12 +4,17 @@ import { RouteDriver } from './ai/driver';
 import { findPath, nearestNode, rightLane, routePoints } from './ai/pathfinding';
 import { TrafficSystem, type TrafficHost } from './ai/traffic';
 import { TrafficLights } from './ai/trafficLights';
+import { PedestrianSystem } from './ai/pedestrians';
+import { ParkedCars, type ParkedCar } from './ai/parked';
+import { PlayerCharacter } from './gameplay/onFoot';
+import { Bubbles } from './ui/bubbles';
+import type { TrafficCar } from './ai/traffic';
 import { CameraRig } from './core/cameraRig';
 import { autoPreset, Graphics, type QualityPreset } from './core/graphics';
 import { Input } from './core/input';
 import { clamp } from './core/math';
 import { Rng } from './core/rng';
-import { getCar } from './data/cars';
+import { getCar, type CarDef } from './data/cars';
 import { districtAt } from './data/districts';
 import { makeCar, newProfile, repInfo, storage, type OwnedCar, type Profile } from './gameplay/state';
 import { DebugMenu, type DebugHost } from './ui/debug';
@@ -76,6 +81,16 @@ export class Game implements DebugHost {
   freeCam: { pos: THREE.Vector3; look: THREE.Vector3 } | null = null;
   eventQueue!: RAPIER.EventQueue;
   traffic: TrafficSystem | null = null;
+  peds: PedestrianSystem | null = null;
+  parked: ParkedCars | null = null;
+  character!: PlayerCharacter;
+  bubbles!: Bubbles;
+  mode: 'car' | 'foot' = 'car';
+  abandoned: CarEntity | null = null;
+  mouseDX = 0;
+  mouseDY = 0;
+  lockpick: { car: ParkedCar; t: number } | null = null;
+  footJump = false;
   lights: TrafficLights | null = null;
   impactCallbacks: ((c1: RAPIER.Collider, c2: RAPIER.Collider, force: number) => void)[] = [];
 
@@ -130,12 +145,28 @@ export class Game implements DebugHost {
       this.traffic = new TrafficSystem(this.trafficHost());
       this.traffic.density = this.gfx.settings.trafficDensity;
       this.systems.push(this.traffic);
+      this.peds = new PedestrianSystem(this.pedHost());
+      this.peds.density = this.gfx.settings.pedDensity;
+      this.scene.add(this.peds.group);
+      this.systems.push(this.peds);
+      this.parked = new ParkedCars(() => this.physics, this.scene, this.city.data);
     }
     const owned = this.currentOwned();
     this.player = this.spawnOwnedCar(owned, spawn.pos, spawn.yaw);
     this.applyAssists();
     this.buildDomUi();
     this.debug = new DebugMenu(this.container, this, []);
+    this.character = new PlayerCharacter(this.physics, spawn.pos);
+    this.bubbles = new Bubbles(this.hud.root);
+    this.renderer.domElement.addEventListener('mousemove', (e) => {
+      if (document.pointerLockElement === this.renderer.domElement || e.buttons) {
+        this.mouseDX += e.movementX;
+        this.mouseDY += e.movementY;
+      }
+    });
+    this.renderer.domElement.addEventListener('click', () => {
+      if (this.mode === 'foot' && !this.paused) this.renderer.domElement.requestPointerLock?.();
+    });
     this.physics.step(); // build query structures before the first raycasts
     this.traffic?.populate();
     onProgress?.(1, 'Ready');
@@ -224,11 +255,20 @@ export class Game implements DebugHost {
 
   private fixedStep(dt: number): void {
     const p = this.player.vehicle;
-    const input = this.playerInput(dt);
+    const parkedInput = { throttle: 0, brake: 0, steer: 0, handbrake: true, boost: false };
+    const input = this.mode === 'car' ? this.playerInput(dt) : parkedInput;
     p.step(dt, input);
+    if (this.abandoned) {
+      this.abandoned.vehicle.step(dt, parkedInput);
+    }
+    if (this.mode === 'foot') {
+      this.character.update(dt, this.input.controls(), this.rig.orbitYaw, this.footJump);
+      this.footJump = false;
+    }
     for (const s of this.systems) s.fixedUpdate?.(dt);
     this.physics.step(this.eventQueue);
     p.postStep(dt);
+    this.abandoned?.vehicle.postStep(dt);
     this.eventQueue.drainContactForceEvents((ev) => {
       const c1 = this.physics.getCollider(ev.collider1());
       const c2 = this.physics.getCollider(ev.collider2());
@@ -285,10 +325,7 @@ export class Game implements DebugHost {
       city: this.city!.data,
       lights: this.lights!,
       camera: this.camera,
-      playerPos: () => {
-        const t = game.player.vehicle.body.translation();
-        return pp.set(t.x, t.y, t.z);
-      },
+      playerPos: () => pp.copy(game.playerFocus()),
       playerVel: () => {
         const v = game.player.vehicle.body.linvel();
         return pv.set(v.x, v.y, v.z);
@@ -310,7 +347,13 @@ export class Game implements DebugHost {
   obstacles(): { x: number; z: number; r: number; vx: number; vz: number; isPed?: boolean }[] {
     const t = this.player.vehicle.body.translation();
     const v = this.player.vehicle.body.linvel();
-    const out = [{ x: t.x, z: t.z, r: this.player.vehicle.spec.body.length / 2, vx: v.x, vz: v.z }];
+    const out: { x: number; z: number; r: number; vx: number; vz: number; isPed?: boolean }[] = [{ x: t.x, z: t.z, r: this.player.vehicle.spec.body.length / 2, vx: v.x, vz: v.z }];
+    if (this.abandoned) {
+      const a = this.abandoned.vehicle.body.translation();
+      out.push({ x: a.x, z: a.z, r: this.abandoned.vehicle.spec.body.length / 2, vx: 0, vz: 0 });
+    }
+    if (this.mode === 'foot') out.push({ x: this.character.position.x, z: this.character.position.z, r: 0.4, vx: 0, vz: 0, isPed: true });
+    if (this.peds) out.push(...this.peds.roadObstacles());
     for (const f of this.extraObstacles) out.push(...f());
     return out;
   }
@@ -318,6 +361,205 @@ export class Game implements DebugHost {
     return false;
   }
   onTrafficHonk(_pos: THREE.Vector3): void {}
+
+  /** World position of whatever the player currently controls. */
+  playerFocus(): THREE.Vector3 {
+    if (this.mode === 'foot') return this.character.position;
+    const t = this.player.vehicle.body.translation();
+    return new THREE.Vector3(t.x, t.y, t.z);
+  }
+
+  syncCarVisual(c: CarEntity, alpha: number): void {
+    const pos = new THREE.Vector3();
+    const q = new THREE.Quaternion();
+    c.vehicle.interpolated(alpha, pos, q);
+    c.visual.root.position.copy(pos);
+    c.visual.root.quaternion.copy(q);
+    syncWheels(c.visual, c.vehicle.wheels, c.vehicle.spec.suspTravel);
+    c.visual.brakeMat.emissiveIntensity = 0.3 + c.vehicle.brakeLight * 2;
+  }
+
+  pedHost() {
+    return {
+      city: this.city!.data,
+      lights: this.lights!,
+      playerPos: () => this.playerFocus(),
+      vehicles: () => {
+        const out: { x: number; z: number; vx: number; vz: number; r: number; yaw: number; isPlayer: boolean }[] = [];
+        const add = (v: Vehicle, isPlayer: boolean) => {
+          const t = v.body.translation();
+          const lv = v.body.linvel();
+          const f = new THREE.Vector3(0, 0, 1).applyQuaternion(v.currQuat);
+          // two sample points (front and back) approximate the car's length
+          const half = v.spec.body.length * 0.3;
+          out.push({ x: t.x + f.x * half, z: t.z + f.z * half, vx: lv.x, vz: lv.z, r: v.spec.body.width * 0.55, yaw: Math.atan2(f.x, f.z), isPlayer });
+          out.push({ x: t.x - f.x * half, z: t.z - f.z * half, vx: lv.x, vz: lv.z, r: v.spec.body.width * 0.55, yaw: Math.atan2(f.x, f.z), isPlayer });
+        };
+        add(this.player.vehicle, this.mode === 'car');
+        for (const f of this.extraVehicles) for (const v of f()) add(v, false);
+        if (this.traffic) {
+          for (const c of this.traffic.cars) {
+            out.push({ x: c.pos.x, z: c.pos.z, vx: Math.sin(c.yaw) * c.speed, vz: Math.cos(c.yaw) * c.speed, r: c.def.body.length * 0.45, yaw: c.yaw, isPlayer: false });
+          }
+        }
+        return out;
+      },
+      onBark: (ped: { pos: THREE.Vector3 }, text: string) => this.bubbles.say(text, ped.pos, () => ped.pos),
+      onPedHit: (_ped: unknown, speed: number, byPlayer: boolean) => {
+        if (byPlayer) {
+          this.rig.shake = Math.min(0.5, this.rig.shake + 0.15);
+          this.addHeat(0.5, 'hit a pedestrian');
+          void speed;
+        }
+      },
+      night: () => this.env.night,
+      rain: () => this.env.rain,
+      playerDrifting: () => this.mode === 'car' && this.player.vehicle.drifting,
+      raceCrowd: () => this.raceCrowd,
+    };
+  }
+  extraVehicles: (() => Vehicle[])[] = [];
+  raceCrowd: { x: number; z: number; r: number } | null = null;
+
+  addHeat(_amount: number, _reason: string): void {}
+
+  horn(): void {
+    const p = this.playerFocus();
+    this.peds?.horn(p.x, p.z);
+    this.onHorn();
+  }
+  onHorn(): void {}
+
+  /** F: exit the car, or enter / carjack / steal the nearest car. */
+  enterExit(): void {
+    if (!this.city) return;
+    if (this.mode === 'car') {
+      const v = this.player.vehicle;
+      if (Math.abs(v.speed) > 4) {
+        this.hud.toast('Slow down to get out');
+        return;
+      }
+      const t = v.body.translation();
+      const left = new THREE.Vector3(1.6 + v.spec.body.width / 2 - 0.6, 0, 0.3).applyQuaternion(v.currQuat);
+      this.character.teleport(new THREE.Vector3(t.x + left.x, t.y, t.z + left.z), Math.atan2(left.x, left.z));
+      this.character.setActive(true);
+      this.peds && (this.peds.extra = [this.character.ped]);
+      this.mode = 'foot';
+      const f = new THREE.Vector3(0, 0, 1).applyQuaternion(v.currQuat);
+      this.rig.orbitYaw = Math.atan2(f.x, f.z);
+      this.rig.snap();
+      return;
+    }
+    // on foot: find something to enter
+    const p = this.character.position;
+    const own = this.player.vehicle.body.translation();
+    if (Math.hypot(own.x - p.x, own.z - p.z) < 4) return this.boardCar(this.player);
+    if (this.abandoned) {
+      const a = this.abandoned.vehicle.body.translation();
+      if (Math.hypot(a.x - p.x, a.z - p.z) < 4) {
+        const prev = this.player;
+        this.player = this.abandoned;
+        this.abandoned = prev;
+        return this.boardCar(this.player);
+      }
+    }
+    if (this.traffic) {
+      let best: TrafficCar | null = null;
+      let bd = 4.5;
+      for (const c of this.traffic.cars) {
+        const d = Math.hypot(c.pos.x - p.x, c.pos.z - p.z);
+        if (d < bd && c.speed < 6) {
+          bd = d;
+          best = c;
+        }
+      }
+      if (best) return this.carjack(best);
+    }
+    if (this.parked) {
+      const pc = this.parked.nearest(p.x, p.z, 4);
+      if (pc) {
+        this.lockpick = { car: pc, t: 0 };
+        this.hud.toast('Breaking in...');
+      }
+    }
+  }
+
+  boardCar(c: CarEntity): void {
+    this.character.setActive(false);
+    if (this.peds) this.peds.extra = [];
+    this.mode = 'car';
+    this.player = c;
+    this.applyAssists();
+    if (document.pointerLockElement) document.exitPointerLock();
+    this.rig.snap();
+  }
+
+  /** Replace the current car with a new one; the old one is left parked in the world. */
+  takeNewCar(def: CarDef, color: string, pos: THREE.Vector3, yaw: number, stolen: boolean): void {
+    if (this.abandoned) this.removeCar(this.abandoned);
+    this.abandoned = this.player;
+    const o = makeCar(def.id, color, stolen);
+    const ent = this.spawnOwnedCar(o, pos, yaw);
+    ent.owned = stolen ? undefined : o;
+    (ent as any).stolenOwned = o;
+    this.boardCar(ent);
+    this.profile.stats.carsStolen += stolen ? 1 : 0;
+  }
+
+  carjack(c: TrafficCar): void {
+    if (!this.traffic) return;
+    const pos = new THREE.Vector3(c.pos.x, c.pos.y + c.def.body.wheelRadius + 0.05, c.pos.z);
+    const yaw = c.yaw;
+    const def = c.def;
+    const color = c.color;
+    this.traffic.removeCar(c);
+    // the driver bails out and runs
+    if (this.peds) {
+      const door = new THREE.Vector3(Math.cos(yaw) * 1.6, 0, -Math.sin(yaw) * 1.6);
+      const ped = this.peds.create(new THREE.Vector3(pos.x + door.x, 0.15, pos.z + door.z), [{ x: pos.x, z: pos.z }, { x: pos.x, z: pos.z }, { x: pos.x, z: pos.z }, { x: pos.x, z: pos.z }], 0);
+      ped.state = 'flee';
+      ped.yaw = Math.atan2(door.x, door.z);
+      this.peds.bark(ped, ['HEY! THAT IS MY CAR!', 'Help! Carjacker!', 'Not again!'], 1);
+    }
+    this.addHeat(1.4, 'carjacking');
+    this.takeNewCar(def, color, pos, yaw, true);
+    this.hud.toast('Car stolen! Lose the heat, then visit the chop shop or a garage to keep it.');
+  }
+
+  private updateInteractionPrompt(dt: number): void {
+    if (this.lockpick) {
+      const lp = this.lockpick;
+      const p = this.character.position;
+      if (this.mode !== 'foot' || Math.hypot(lp.car.spot.x - p.x, lp.car.spot.z - p.z) > 5) {
+        this.lockpick = null;
+      } else {
+        lp.t += dt;
+        this.hud.setPrompt(`Breaking in... ${Math.min(100, Math.round((lp.t / 2) * 100))}%`);
+        if (lp.t > 2) {
+          this.lockpick = null;
+          const s = lp.car.spot;
+          const alarm = this.rng.chance(0.35);
+          this.parked!.take(lp.car);
+          if (alarm) {
+            this.addHeat(1, 'car alarm');
+            this.hud.toast('The alarm went off!');
+          } else this.addHeat(0.3, 'stolen car');
+          this.takeNewCar(s.def, s.color, new THREE.Vector3(s.x, 0.15 + s.def.body.wheelRadius + 0.05, s.z), s.yaw, true);
+        }
+        return;
+      }
+    }
+    if (this.mode === 'foot') {
+      const p = this.character.position;
+      const own = this.player.vehicle.body.translation();
+      let text = '';
+      if (Math.hypot(own.x - p.x, own.z - p.z) < 4) text = '<kbd>F</kbd> Get in';
+      else if (this.traffic?.cars.some((c) => Math.hypot(c.pos.x - p.x, c.pos.z - p.z) < 4.5 && c.speed < 6)) text = '<kbd>F</kbd> Carjack';
+      else if (this.parked?.nearest(p.x, p.z, 4)) text = '<kbd>F</kbd> Break into car';
+      this.hud.setPrompt(text);
+    } else if (!this.promptLock) this.hud.setPrompt('');
+  }
+  promptLock = false;
 
   resetPlayerToRoad(): void {
     const v = this.player.vehicle;
@@ -367,8 +609,11 @@ export class Game implements DebugHost {
     if (inp.pressed('camera')) this.rig.next();
     if (inp.pressed('shiftUp')) this.player.vehicle.shiftUp();
     if (inp.pressed('shiftDown')) this.player.vehicle.shiftDown();
+    if (inp.pressed('enterExit')) this.enterExit();
+    if (inp.pressed('horn')) this.horn();
+    if (this.mode === 'foot' && inp.pressed('handbrake')) this.footJump = true;
     this.resetCooldown -= dt;
-    if (inp.pressed('reset') && this.resetCooldown <= 0) {
+    if (inp.pressed('reset') && this.resetCooldown <= 0 && this.mode === 'car') {
       this.resetPlayerToRoad();
       this.resetCooldown = 3;
     }
@@ -385,14 +630,31 @@ export class Game implements DebugHost {
     const lv = v.body.linvel();
     this.tmpVel.set(lv.x, lv.y, lv.z);
     const c = this.input.controls();
-    this.rig.updateCar(dt, this.tmpPos, this.tmpQuat, this.tmpVel, v.spec.body, c.lookBack, v.boosting);
+    if (this.abandoned) this.syncCarVisual(this.abandoned, alpha);
+    if (this.mode === 'car') {
+      this.rig.updateCar(dt, this.tmpPos, this.tmpQuat, this.tmpVel, v.spec.body, c.lookBack, v.boosting);
+    } else {
+      // auto-follow the character's facing when the mouse is idle
+      if (Math.abs(this.mouseDX) < 0.5 && this.character.speed > 0.5) {
+        let d = this.character.ped.yaw - this.rig.orbitYaw;
+        while (d > Math.PI) d -= Math.PI * 2;
+        while (d < -Math.PI) d += Math.PI * 2;
+        this.rig.orbitYaw += d * Math.min(1, dt * 1.5);
+      }
+      this.rig.updateFoot(dt, this.character.position, this.mouseDX, this.mouseDY);
+    }
+    this.mouseDX = 0;
+    this.mouseDY = 0;
+    this.bubbles.update(dt, this.camera);
+    this.updateInteractionPrompt(dt);
     if (this.freeCam) {
       this.camera.position.copy(this.freeCam.pos);
       this.camera.lookAt(this.freeCam.look);
     }
-    this.env.update(dt, this.tmpPos, this.camera);
+    this.env.update(dt, this.mode === 'car' ? this.tmpPos : this.character.position, this.camera);
     this.player.visual.headMat.emissiveIntensity = 0.4 + this.env.night * 4;
     v.weatherGrip = 1 - this.env.wet * 0.18;
+    if (this.parked && this.frame % 10 === 0) this.parked.update(this.playerFocus());
     if (this.city) {
       this.city.updateVisibility(this.camera.position);
       this.city.update(this.time, this.env.night, this.env.wet, this.env.hour);
@@ -406,14 +668,15 @@ export class Game implements DebugHost {
 
   private updateHud(dt: number): void {
     const v = this.player.vehicle;
-    this.hud.drawTach(v.rpm, v.spec.redline, v.speed, v.gear, v.boost, v.boostCapacity, v.boosting, v.spec.sound === 'ev');
+    this.hud.setDrivingVisible(this.mode === 'car');
+    if (this.mode === 'car') this.hud.drawTach(v.rpm, v.spec.redline, v.speed, v.gear, v.boost, v.boostCapacity, v.boosting, v.spec.sound === 'ev');
     const ri = repInfo(this.profile);
     this.hud.setStats(this.profile.cash, ri.level, ri.into / ri.need);
     this.hud.update(dt);
-    const p = this.tmpPos;
+    const p = this.mode === 'car' ? this.tmpPos : this.character.position;
     if (this.map && this.frame % 2 === 0) {
       const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(this.tmpQuat);
-      const heading = Math.atan2(fwd.x, fwd.z);
+      const heading = this.mode === 'car' ? Math.atan2(fwd.x, fwd.z) : this.rig.orbitYaw;
       const zoom = 1.35 - clamp(v.kmh / 200, 0, 0.6);
       this.map.drawMini(this.miniCtx, p.x, p.z, heading, zoom, this.blips(), this.route);
     }
@@ -537,6 +800,7 @@ export class Game implements DebugHost {
       const path = findPath(city, a, b);
       const pts = routePoints(city, path, (e) => rightLane(e));
       driver = new RouteDriver(pts);
+      driver.onHardStuck = (pt, nx) => this.player.vehicle.reset(new THREE.Vector3(pt.x, pt.y + 0.8, pt.z), Math.atan2(nx.x - pt.x, nx.z - pt.z));
       driver.obstacles = () => (this.traffic ? this.traffic.cars.filter((c) => !c.wrecked || true).map((c) => ({ x: c.pos.x, z: c.pos.z, r: c.def.body.length / 2, vx: Math.sin(c.yaw) * c.speed, vz: Math.cos(c.yaw) * c.speed })) : []);
       this.route = pts;
     };
@@ -551,10 +815,40 @@ export class Game implements DebugHost {
     const p = v.body.translation();
     return { kmh: Math.round(v.kmh), x: Math.round(p.x), y: +p.y.toFixed(2), z: Math.round(p.z), gear: v.gear, traffic: this.traffic?.cars.length ?? 0, stuckAi: this.traffic?.stuckCount() ?? 0 };
   }
+  /** Scripted on-foot check: exit, walk, carjack a traffic car, drive on. */
+  testFoot(): string[] {
+    const fails: string[] = [];
+    if (!this.city || !this.traffic) return fails;
+    this.autopilotBackup = this.autopilot;
+    this.autopilot = () => ({ throttle: 0, brake: 0, steer: 0, handbrake: true, boost: false });
+    this.simulate(4);
+    if (Math.abs(this.player.vehicle.speed) > 4) fails.push('car did not stop with the handbrake');
+    this.enterExit();
+    if (this.mode !== 'foot') fails.push('could not exit the car');
+    const start = this.character.position.clone();
+    this.input.override = { throttle: 0, brake: 0, steer: 0, handbrake: false, boost: false, moveX: 0, moveY: 1, lookBack: false };
+    this.simulate(3);
+    this.input.override = null;
+    const walked = this.character.position.distanceTo(start);
+    if (walked < 3) fails.push('character did not walk (moved ' + walked.toFixed(1) + ' m)');
+    const car = this.traffic.cars.find((c) => !c.wrecked);
+    if (car) {
+      car.speed = 0;
+      this.character.teleport(new THREE.Vector3(car.pos.x + 2, car.pos.y + 0.2, car.pos.z), 0);
+      this.simulate(0.1);
+      this.enterExit();
+      if (this.mode !== 'car') fails.push('carjack failed');
+    }
+    this.autopilot = this.autopilotBackup;
+    this.peds && this.peds.peds.length === 0 && fails.push('no pedestrians spawned');
+    return fails;
+  }
+  autopilotBackup: ((dt: number) => VehicleInput) | null = null;
+
   testInfo(): Record<string, unknown> {
     const failures = [...this.testFailures];
     if (this.maxSpeedSeen < 50) failures.push('player car never exceeded 50 km/h (max ' + this.maxSpeedSeen.toFixed(0) + ')');
-    return { maxKmh: Math.round(this.maxSpeedSeen), failures, drawCalls: this.renderer.info.render.calls, tris: this.renderer.info.render.triangles, traffic: this.traffic?.stats };
+    return { maxKmh: Math.round(this.maxSpeedSeen), failures, drawCalls: this.renderer.info.render.calls, tris: this.renderer.info.render.triangles, traffic: this.traffic?.stats, peds: this.peds?.peds.length, pedHits: this.peds?.stats.hits };
   }
   shotList(): string[] {
     return this.city ? ['street-day', 'downtown-day', 'downtown-night', 'harbor', 'canyon', 'beach-rain', 'hud'] : ['test-track'];

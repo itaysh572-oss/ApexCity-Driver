@@ -35,6 +35,9 @@ export class RouteDriver {
   /** target speed computed in the last update (debug) */
   targetSpeed = 0;
   loop = false;
+  stuckEvents = 0;
+  /** Called after repeated failed unstuck attempts with a point further along the route. */
+  onHardStuck: ((p: P3, next: P3) => void) | null = null;
   /** Optional obstacles to avoid running into (traffic, pedestrians). */
   obstacles: (() => { x: number; z: number; r: number; vx: number; vz: number }[]) | null = null;
   /** How much the driver respects obstacles (racers squeeze past, police ram). 1 = brake fully. */
@@ -194,8 +197,14 @@ export class RouteDriver {
     else this.stuckTime = Math.max(0, this.stuckTime - dt * 2);
     if (this.stuckTime > 2.5) {
       this.stuckTime = 0;
-      this.reverseTime = 1.4;
+      this.reverseTime = 1.8;
+      this.stuckEvents++;
+      if (this.stuckEvents >= 3 && this.onHardStuck) {
+        this.stuckEvents = 0;
+        this.onHardStuck(this.pointAhead(25), this.pointAhead(30));
+      }
     }
+    if (Math.abs(speed) > 6) this.stuckEvents = 0;
     const boost = sk.boostUse > 0 && Math.abs(err) < 0.1 && dv > 8 && rnd() < sk.boostUse;
     return { throttle, brake, steer: steerOut, handbrake: false, boost };
   }

@@ -73,6 +73,8 @@ try {
       samples.push(g.testSample ? g.testSample() : {});
       await new Promise((r) => requestAnimationFrame(() => r(null)));
     }
+    const footFails = g.testFoot ? g.testFoot() : [];
+    g.testFailures.push(...footFails);
     await new Promise((r) => setTimeout(r, 500));
     return { frames: g.frame - frames0, nan: g.nanDetected, steps: g.stepsRun, samples, info: g.testInfo ? g.testInfo() : {} };
   }, { seconds: SECONDS });

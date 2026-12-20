@@ -20,6 +20,7 @@ import { RIVALS } from './data/rivals';
 import { PoliceSystem } from './ai/police';
 import { BALANCE } from './data/balance';
 import { AudioSystem } from './audio/audio';
+import { loadModelManifest, registerCarModel } from './vehicles/models';
 import { formatMoney } from './core/math';
 import type { TrafficCar } from './ai/traffic';
 import { CameraRig } from './core/cameraRig';
@@ -173,6 +174,8 @@ export class Game implements DebugHost {
 
   async init(onProgress?: (p: number, label: string) => void): Promise<void> {
     await RAPIER.init();
+    const models = await loadModelManifest();
+    if (models) console.info(`Loaded ${models} car model(s) from public/assets`);
     this.physics = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
     this.physics.timestep = FIXED_DT;
     this.eventQueue = new RAPIER.EventQueue(true);
@@ -252,6 +255,18 @@ export class Game implements DebugHost {
     this.physics.step(); // build query structures before the first raycasts
     this.traffic?.populate();
     onProgress?.(1, 'Ready');
+  }
+
+  /** Test hook: swap in a stand-in "real" model for a car id (checks the .glb replacement path). */
+  testModelSwap(id: string): void {
+    const g = new THREE.Group();
+    const paint = new THREE.MeshStandardMaterial({ name: 'Paint' });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(2, 0.8, 5), paint);
+    body.position.y = 0.6;
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.6, 2.4), new THREE.MeshStandardMaterial({ color: 0x111111 }));
+    cabin.position.set(0, 1.25, -0.3);
+    g.add(body, cabin);
+    registerCarModel(id, g);
   }
 
   showMainMenu(): void {

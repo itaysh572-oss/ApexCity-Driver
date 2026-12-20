@@ -1,3 +1,4 @@
+import { carModel, fitModel } from './models';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { BodyParams, CarDef } from '../data/cars';
@@ -444,6 +445,13 @@ export function createCarVisual(def: CarDef, opts: VisualOptions = {}): CarVisua
     pivot.add(spin);
     root.add(pivot);
     wheels.push(pivot);
+  }
+  const model = carModel(def.id);
+  if (model) {
+    // a real model replaces the procedural body; lights and wheels stay procedural
+    for (const c of bodyGroup.children) if (c instanceof THREE.Mesh && c.material !== headMat && c.material !== brakeMat) c.visible = false;
+    const groundY = Math.min(...t.wheelPos.map((w) => w.y)) - def.body.wheelRadius;
+    bodyGroup.add(fitModel(model, def.body.length, groundY, bodyMat));
   }
   return { root, bodyGroup, wheels, bodyMat, brakeMat, headMat, sirenMats, underglow, def };
 }

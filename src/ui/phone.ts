@@ -45,6 +45,18 @@ export function openPhone(game: Game, tab: PhoneTab = 'messages'): void {
       ['Apex Tokens', `${p.tokens.length} / 30`],
     ];
     body = rows.map(([a, b]) => `<div class="row"><span>${a}</span><b>${b}</b></div>`).join('');
+    // trophy shelf: every Apex rival beaten, with what was taken
+    const beatenRivals = RIVALS.filter((r) => p.apex.beaten.includes(r.rank));
+    if (beatenRivals.length) {
+      body += '<h3 style="margin:12px 0 4px">Trophies</h3>';
+      body += beatenRivals
+        .map((r) => {
+          const car = getCar(r.carId);
+          const took = p.apex.pinkSlips.includes(r.carId) ? `pink slip: ${escapeHtml(car.brand)} ${escapeHtml(car.model)}` : 'took the cash';
+          return `<div class="row"><span>#${r.rank} ${escapeHtml(r.name)}</span><b>${took}</b></div>`;
+        })
+        .join('');
+    }
     const fr = game.freeRoam;
     if (fr) {
       body += `<div class="row"><span>Stunt jumps</span><b>${p.stuntJumps.length} / ${fr.ramps.length}</b></div>`;

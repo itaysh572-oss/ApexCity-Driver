@@ -721,10 +721,10 @@ export function fillBlock(b: Block, bb: BuildingBuilder, extras: ExtraProp[]): v
     });
     return;
   }
-  if ((d === 'beach' && rng.chance(0.45)) || (d === 'oldtown' && rng.chance(0.15))) {
+  if ((d === 'beach' && b.cz < 650 && rng.chance(0.5)) || (d === 'oldtown' && rng.chance(0.15))) {
     // suburb: detached houses with pitched roofs, front yards, fences and a tree each
-    const nu = Math.max(1, Math.min(4, Math.round(w / 22)));
-    const nv = Math.max(1, Math.min(3, Math.round(h / 22)));
+    const nu = Math.max(1, Math.min(5, Math.round(w / 19)));
+    const nv = Math.max(1, Math.min(3, Math.round(h / 19)));
     lotsAlong(nu, nv, (lot) => {
       const fp = shrink(lot, rng.range(5.5, 8.5));
       const floors = rng.int(1, 2);
@@ -804,7 +804,7 @@ export function fillBlock(b: Block, bb: BuildingBuilder, extras: ExtraProp[]): v
           }
         }
         if (d === 'oldtown' && rng.chance(0.7)) bb.gable(fp, top, rng.range(1.8, 3), seed);
-        else if (rng.chance(0.25)) {
+        else if (rng.chance(d === 'oldtown' ? 0.25 : 0.1)) {
           const p = quadPoint(fp, rng.range(0.3, 0.7), rng.range(0.3, 0.7));
           extras.push({ kind: 'watertower', x: p.x, z: p.z, y: top, yaw: rng.range(0, 3), s: 0.8 });
         }
@@ -823,9 +823,23 @@ export function fillBlock(b: Block, bb: BuildingBuilder, extras: ExtraProp[]): v
       const fh = 3.3;
       const seed = rng.int(0, 1e6);
       bb.prism(fp, SLAB, SLAB + fh, shopTile, TILE.roof, seed, 0.8, 4, fh);
-      bb.prism(fp, SLAB + fh, SLAB + (floors + 1) * fh, rng.pick([TILE.hotel, TILE.hotel, TILE.stuccoPink, TILE.glassTeal]), TILE.roof, seed, rng.range(0.3, 0.6), 3.2, fh, true, 1);
-      const p = quadPoint(fp, 0.5, 0.5);
-      extras.push({ kind: 'ac', x: p.x, z: p.z, y: SLAB + (floors + 1) * fh, yaw: 0, s: 1 });
+      const top = SLAB + (floors + 1) * fh;
+      bb.prism(fp, SLAB + fh, top, rng.pick([TILE.hotel, TILE.hotel, TILE.stuccoPink, TILE.glassTeal]), TILE.roof, seed, rng.range(0.3, 0.6), 3.2, fh, true, 1);
+      bb.ledge(fp, SLAB + fh - 0.1, 0.3, 1.6, seed); // entrance canopy all round
+      if (rng.chance(0.65)) {
+        // wrap-around balconies on every floor: a slab and a solid parapet
+        for (let k = 2; k <= floors; k++) {
+          const y = SLAB + k * fh;
+          bb.ledge(fp, y - 0.05, 0.16, 1.3, seed);
+          bb.ledge(fp, y + 0.11, 0.85, 1.3, seed + 3, TILE.concrete);
+        }
+      }
+      // a smaller penthouse floor set back on the roof, with a cornice
+      const ph = shrink(fp, rng.range(4, 7));
+      bb.prism(ph, top, top + fh, TILE.glassTeal, TILE.roof, seed + 9, 0.5, 3.2, fh, true, 1);
+      bb.ledge(fp, top - 0.25, 0.45, 0.35, seed);
+      const p = quadPoint(ph, 0.5, 0.5);
+      extras.push({ kind: 'ac', x: p.x, z: p.z, y: top + fh, yaw: 0, s: 1 });
     });
     for (let k = 0; k < 4; k++) {
       const p = quadPoint(q, rng.pick([0.04, 0.96]), rng.range(0.1, 0.9));

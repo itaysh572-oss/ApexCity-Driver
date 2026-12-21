@@ -367,6 +367,7 @@ export class RaceSession {
     for (let i = r.lastIdx - 5; i < r.lastIdx + 60; i++) {
       const k = ((i % P.length) + P.length) % P.length;
       if (this.laps === 1 && (i < 0 || i >= P.length)) continue;
+      if (i < 0 && r.lap === 1) continue; // on a loop, the end of the lap lies just behind the start line
       const p = P[k]!;
       const d = (p.x - t.x) ** 2 + (p.z - t.z) ** 2;
       if (d < bd) {

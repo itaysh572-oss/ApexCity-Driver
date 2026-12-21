@@ -378,8 +378,16 @@ function buildTemplate(def: CarDef): Template {
   for (const wp of wheelPos) {
     if (wp.x === 0) continue;
     const sx = Math.sign(wp.x);
-    trim.push(box(0.06, r * 1.25, r * 2.3, sx * (W / 2 - 0.01), 0.02, wp.z));
-    if (B.flares) bodyParts.push(box(0.1, 0.09, r * 2.6, sx * (W / 2 + 0.03), r * 0.9, wp.z));
+    // a round wheel well (dark half-disc down to the sill) with a thin body-coloured lip around it
+    const ar = r * 1.18;
+    const well = new THREE.CylinderGeometry(ar, ar, 0.06, 18, 1, false, 0, Math.PI);
+    well.rotateZ(Math.PI / 2); // axis along x, the half-disc now spans the upper half
+    well.translate(sx * (W / 2 - 0.01), 0.0, wp.z);
+    trim.push(well);
+    const lip = new THREE.TorusGeometry(ar, B.flares ? 0.07 : 0.035, 6, 18, Math.PI);
+    lip.rotateY(Math.PI / 2);
+    lip.translate(sx * (W / 2 + (B.flares ? 0.04 : 0.015)), 0.0, wp.z);
+    bodyParts.push(lip);
   }
 
   const tire = new THREE.CylinderGeometry(r, r, wheelWidth, 20, 1);

@@ -18,9 +18,10 @@ export interface StreetLight {
 }
 
 function mergeAll(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const keepColor = parts.every((p) => p.attributes.color);
   const list = parts.map((p) => {
     const g = p.index ? p.toNonIndexed() : p;
-    for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
+    for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && !(keepColor && k === 'color')) g.deleteAttribute(k);
     return g;
   });
   return mergeGeometries(list)!;
@@ -201,10 +202,16 @@ export class Props {
     }
     const trunk = new THREE.CylinderGeometry(0.18, 0.28, 3, 6);
     trunk.translate(0, 1.5, 0);
-    const crown = new THREE.IcosahedronGeometry(2.4, 0);
-    crown.translate(0, 4.3, 0);
+    // Crown: a cluster of four lumpy blobs, shaded darker underneath (vertex colours) so it
+    // reads as foliage rather than one faceted ball.
+    const crown = leafCluster(rng, [
+      [0, 4.5, 0, 2.1],
+      [1.2, 4.0, 0.5, 1.5],
+      [-1.0, 4.1, -0.7, 1.6],
+      [0.2, 5.6, -0.2, 1.4],
+    ]);
     const barkMat = new THREE.MeshStandardMaterial({ color: 0x5a4130, roughness: 0.9 });
-    const leafMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, flatShading: true });
+    const leafMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, flatShading: true, vertexColors: true });
     this.group.add(makeInstanced(trunk, barkMat, treeMats, undefined, true));
     this.group.add(makeInstanced(crown, leafMat, treeMats, treeCols, true));
 
@@ -227,11 +234,15 @@ export class Props {
     this.group.add(makeInstanced(mergeAll(palmTrunk), new THREE.MeshStandardMaterial({ color: 0x7a6248, roughness: 0.9 }), palmMats, undefined, true));
     this.group.add(makeInstanced(mergeAll(fronds), new THREE.MeshStandardMaterial({ color: 0x3f7a35, roughness: 0.8, side: THREE.DoubleSide }), palmMats, undefined, true));
     // pine
-    const pine = new THREE.ConeGeometry(2.2, 7, 7);
-    pine.translate(0, 5, 0);
+    // Pine: three stacked tiers, darker at the bottom of each
+    const pine = mergeAll([
+      shadeY(new THREE.ConeGeometry(2.4, 3.6, 8).translate(0, 3.4, 0), 0.6, 1.05),
+      shadeY(new THREE.ConeGeometry(1.9, 3.2, 8).translate(0, 5.3, 0), 0.65, 1.1),
+      shadeY(new THREE.ConeGeometry(1.3, 2.8, 8).translate(0, 7.2, 0), 0.7, 1.15),
+    ]);
     const pineTrunk = new THREE.CylinderGeometry(0.2, 0.3, 2, 5);
     pineTrunk.translate(0, 1, 0);
-    this.group.add(makeInstanced(mergeAll([pine]), new THREE.MeshStandardMaterial({ color: 0x2c4a2a, roughness: 0.9, flatShading: true }), pineMats, undefined, false));
+    this.group.add(makeInstanced(pine, new THREE.MeshStandardMaterial({ color: 0x2c4a2a, roughness: 0.9, flatShading: true, vertexColors: true }), pineMats, undefined, false));
     this.group.add(makeInstanced(pineTrunk, barkMat, pineMats));
 
     // ---------- Containers / tanks / chimneys / rooftop clutter / benches ----------
@@ -344,6 +355,45 @@ export class Props {
     this.lampHeadMat.emissiveIntensity = night * 4;
     this.poolMat.opacity = night * 0.55;
   }
+}
+
+/** Lumpy foliage blobs merged into one crown, with darker undersides. */
+function leafCluster(rng: Rng, blobs: [number, number, number, number][]): THREE.BufferGeometry {
+  const parts = blobs.map(([x, y, z, r]) => {
+    const g = new THREE.IcosahedronGeometry(r, 0).toNonIndexed();
+    const pos = g.attributes.position!;
+    // jitter shared vertices identically so the blob stays closed
+    const seen = new Map<string, number>();
+    for (let i = 0; i < pos.count; i++) {
+      const key = `${pos.getX(i).toFixed(3)},${pos.getY(i).toFixed(3)},${pos.getZ(i).toFixed(3)}`;
+      let k = seen.get(key);
+      if (k === undefined) {
+        k = 0.82 + rng.next() * 0.3;
+        seen.set(key, k);
+      }
+      pos.setXYZ(i, pos.getX(i) * k, pos.getY(i) * k * 0.85, pos.getZ(i) * k);
+    }
+    g.translate(x, y, z);
+    return shadeY(g, 0.55, 1.1);
+  });
+  return mergeAll(parts);
+}
+
+/** Vertex colours from lo (bottom) to hi (top) of a geometry, as a fake ambient occlusion. */
+function shadeY(g: THREE.BufferGeometry, lo: number, hi: number): THREE.BufferGeometry {
+  if (g.index) g = g.toNonIndexed();
+  g.computeBoundingBox();
+  const bb = g.boundingBox!;
+  const pos = g.attributes.position!;
+  const col = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    const t = (pos.getY(i) - bb.min.y) / Math.max(1e-3, bb.max.y - bb.min.y);
+    const v = lo + (hi - lo) * t;
+    col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = v;
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.computeVertexNormals();
+  return g;
 }
 
 /** Canvas stripes for awnings (white and light grey, tinted per instance). */

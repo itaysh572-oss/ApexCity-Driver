@@ -79,7 +79,8 @@ GitHub Pages עדיין לא מופעל, ולכן הקישור לא עובד ע�
 | ![גב המכונית לפני](docs/screenshots/rear-before.png) | ![גב המכונית אחרי](docs/screenshots/rear-after.png) |
 | ![שכונה לפני: בלוקים שטוחים](docs/screenshots/houses-before.png) | ![שכונה אחרי: בתים עם גגות רעפים, עצים ומשוכות](docs/screenshots/houses-after.png) |
 | ![רחוב וילות ליד החוף](docs/screenshots/suburb-street.png) | ![סוככים ומרפסות ב-Old Town](docs/screenshots/oldtown-awnings.png) |
-| ![מגדלים עם מדרגות וכרכובים](docs/screenshots/tower-setbacks.png) | |
+| ![מגדלים עם מדרגות וכרכובים](docs/screenshots/tower-setbacks.png) | ![עצים עם צמרת מכמה גושים](docs/screenshots/trees-cluster.png) |
+| ![אורנים בשלוש קומות על הגבעה](docs/screenshots/pines-tiered.png) | |
 
 ## באגים ומגבלות ידועים
 - תוקן גם: לפעמים רכב תנועה נוצר בדיוק בתוך המכונית שלך (למשל אחרי מעבר מהיר במפת הדיבאג), והעיף אותה לגג של בניין.

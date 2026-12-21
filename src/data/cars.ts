@@ -323,7 +323,7 @@ export const CARS: CarDef[] = [
     drag: 0.4,
     steerMax: 0.64,
     sound: 'i4',
-    body: b({ style: 'hatch', length: 4.1, width: 1.82, height: 1.42, wheelRadius: 0.32, cabinFront: 0.34, cabinRear: 0.93, noseH: 0.5, tailH: 0.76, spoiler: 'lip', flares: true }),
+    body: b({ style: 'hatch', length: 4.1, width: 1.82, height: 1.42, wheelRadius: 0.32, cabinFront: 0.34, cabinRear: 0.96, noseH: 0.5, tailH: 0.76, spoiler: 'lip', flares: true }),
     colors: ['#f2d21b', '#1a6fd9', '#e8e8e8', '#222222'],
   },
   {
@@ -352,7 +352,7 @@ export const CARS: CarDef[] = [
     drag: 0.33,
     steerMax: 0.6,
     sound: 'ev',
-    body: b({ style: 'hatch', length: 4.3, width: 1.85, height: 1.55, cabinFront: 0.3, cabinRear: 0.9, taper: 0.2, noseH: 0.5, tailH: 0.72 }),
+    body: b({ style: 'hatch', length: 4.3, width: 1.85, height: 1.55, cabinFront: 0.3, cabinRear: 0.96, taper: 0.2, noseH: 0.5, tailH: 0.72 }),
     colors: ['#dfe6ea', '#30343a', '#6aa3b8', '#b8c4a0'],
   },
   {
@@ -497,7 +497,7 @@ export const CARS: CarDef[] = [
     drag: 0.38,
     steerMax: 0.62,
     sound: 'i4',
-    body: b({ style: 'hatch', length: 4.1, width: 1.82, height: 1.45, wheelRadius: 0.33, cabinFront: 0.34, cabinRear: 0.9, taper: 0.16, noseH: 0.5, tailH: 0.72, lightStyle: 'square', spoiler: 'lip', flares: true, scoop: true }),
+    body: b({ style: 'hatch', length: 4.1, width: 1.82, height: 1.45, wheelRadius: 0.33, cabinFront: 0.34, cabinRear: 0.96, taper: 0.16, noseH: 0.5, tailH: 0.72, lightStyle: 'square', spoiler: 'lip', flares: true, scoop: true }),
     colors: ['#2a4e7a', '#f4f4f4', '#d8a21a', '#1a1a1a'],
   },
   // ---------- B class ----------

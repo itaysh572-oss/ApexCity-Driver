@@ -52,6 +52,8 @@ export interface TrafficCar {
   /** Apex rival rank whose crew this car belongs to (crew cruisers in free roam). */
   crew?: number;
   crewName?: string;
+  /** The rival themselves, out cruising when their race is ready: flashing them points you to their spot. */
+  rivalSelf?: boolean;
   color: string;
 }
 

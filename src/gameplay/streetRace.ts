@@ -3,7 +3,7 @@ import type { TrafficCar } from '../ai/traffic';
 import type { RaceEvent } from '../data/races';
 import { RIVALS, type Rival } from '../data/rivals';
 import { getCar } from '../data/cars';
-import { challenger, rivalState } from './apex';
+import { challenger, pushMessage, rivalState } from './apex';
 import { RACER_NAMES } from '../data/races';
 import { BALANCE } from '../data/balance';
 import { nearestNode } from '../ai/pathfinding';
@@ -63,12 +63,27 @@ export class StreetRaces {
     const g = this.game;
     if (!g.traffic || g.race || g.mode !== 'car' || (g.police?.stars ?? 0) > 0 || !g.profile.tutorial.done) return;
     const r = challenger(g.profile);
-    if (!r || rivalState(g.profile, r) !== 'crew') return;
+    if (!r) return;
+    const st = rivalState(g.profile, r);
+    if (st !== 'crew' && st !== 'ready') return;
     if (g.traffic.cars.some((c) => c.crew !== undefined)) return;
     this.crewT += dt;
-    if (this.crewT < 100) return;
+    if (this.crewT < (st === 'ready' ? 150 : 100)) return;
     this.crewT = 0;
-    this.spawnCrew(r);
+    if (st === 'crew') this.spawnCrew(r);
+    else this.spawnRival(r);
+  }
+
+  /** The rival in person, cruising near the player once their race is unlocked. */
+  spawnRival(r: Rival): TrafficCar | null {
+    const g = this.game;
+    const c = g.traffic?.spawnNear(150, 320, true, getCar(r.carId), r.color, true) ?? null;
+    if (!c) return null;
+    c.crew = r.rank;
+    c.crewName = r.name;
+    c.rivalSelf = true;
+    g.hud.toast(`<b>${escapeHtml(r.name)}</b> is out cruising nearby, marked on the map. Flash your lights (<kbd>H</kbd>) to call them out.`, 6);
+    return c;
   }
 
   /** A car of the rival's crew, painted in the crew colour, somewhere out of sight nearby. */
@@ -91,6 +106,18 @@ export class StreetRaces {
     if (!force && c.crew === undefined && this.rng.next() > acceptChance(c.def.tags, g.env.night)) {
       this.declined.add(c.id);
       g.hud.toast(this.rng.pick(['They ignore you.', 'The driver shakes their head.', '"Not tonight."', 'They speed off.']));
+      return true;
+    }
+    if (c.rivalSelf) {
+      // the rival does not race on the street: they name the place
+      const r = RIVALS.find((x) => x.rank === c.crew);
+      const at = r && g.apex?.markerPos(r);
+      if (r && at) {
+        g.setWaypoint(at.x, at.z);
+        g.hud.toast(`<b>${escapeHtml(r.name)}:</b> "Not here. ${escapeHtml(r.race.name)}${r.race.night ? ', after dark' : ''}. Bring your pink slip." GPS set.`, 6);
+        pushMessage(g.profile, { from: r.name, text: `${r.taunt} ${r.race.name}${r.race.night ? ', after dark' : ''}. I'll be waiting.` }, Date.now());
+        g.audio.message();
+      }
       return true;
     }
     const city = g.city!.data;

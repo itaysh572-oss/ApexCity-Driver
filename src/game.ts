@@ -27,7 +27,7 @@ import { TouchControls, touchWanted } from './ui/touch';
 import { ApexController } from './gameplay/apexController';
 import { RIVALS } from './data/rivals';
 import { PoliceSystem } from './ai/police';
-import { BALANCE } from './data/balance';
+import { BALANCE, repForLevel } from './data/balance';
 import { AudioSystem } from './audio/audio';
 import { loadModelManifest, registerCarModel } from './vehicles/models';
 import { ParticlePool, TireFx } from './vehicles/effects';
@@ -2249,6 +2249,28 @@ export class Game implements DebugHost {
       if ((this.profile.apex.crewWins[r.rank] ?? 0) !== 1) fails.push('crew win was not counted');
       this.endRace();
     }
+    // once the rival's race is unlocked, the rival cruises in person; flashing them points to their spot
+    this.profile.apex = { beaten: [], crewWins: { [r.rank]: r.crewWinsNeeded }, notified: [], pinkSlips: [] };
+    const xp0 = this.profile.repXp;
+    this.profile.repXp = Math.max(this.profile.repXp, repForLevel(r.minRep));
+    for (const c of [...this.traffic.cars]) if (c.crew !== undefined) this.traffic.removeCar(c);
+    let boss = null;
+    for (let i = 0; i < 6 && !boss; i++) boss = sr.spawnRival(r);
+    if (!boss) fails.push('rival could not be placed cruising');
+    else {
+      (sr as unknown as { cooldown: number }).cooldown = 0;
+      const msgs0 = this.profile.messages.length;
+      this.clearWaypoint();
+      sr.challenge(boss);
+      if (this.race) {
+        fails.push('flashing the rival started a street race');
+        this.endRace();
+      }
+      if (!this.waypoint) fails.push('no GPS to the rival spot after flashing the rival');
+      if (this.profile.messages.length <= msgs0) fails.push('rival sent no message');
+      this.traffic.removeCar(boss);
+    }
+    this.profile.repXp = xp0;
     this.profile.apex = apexBefore;
     this.calmPolice();
     return fails;

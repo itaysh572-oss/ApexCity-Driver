@@ -24,7 +24,7 @@ import { PoliceSystem } from './ai/police';
 import { BALANCE } from './data/balance';
 import { AudioSystem } from './audio/audio';
 import { loadModelManifest, registerCarModel } from './vehicles/models';
-import { TireFx } from './vehicles/effects';
+import { ParticlePool, TireFx } from './vehicles/effects';
 import { formatMoney } from './core/math';
 import type { TrafficCar } from './ai/traffic';
 import { CameraRig } from './core/cameraRig';
@@ -101,6 +101,10 @@ export class Game implements DebugHost {
   streetRaces: StreetRaces | null = null;
   breakables: Breakables | null = null;
   tireFx: TireFx | null = null;
+  private engineSmoke: ParticlePool | null = null;
+  private sparks: ParticlePool | null = null;
+  private damageMat: THREE.MeshPhysicalMaterial | null = null;
+  private damageMatFor: CarEntity | null = null;
   phoneOpened = false;
   private menuT = 0;
   private fpsEl: HTMLDivElement | null = null;
@@ -352,6 +356,57 @@ export class Game implements DebugHost {
   }
   private ghostPoliceDone = false;
 
+  /** Damage shows on the player's car: duller, dirtier paint and engine smoke when it's badly hurt. */
+  private updateDamageLook(dt: number): void {
+    const c = this.player;
+    const dmg = c.vehicle.damage;
+    if (this.damageMatFor !== c) {
+      this.damageMatFor = c;
+      this.damageMat = null;
+    }
+    if (dmg > 15 && !this.damageMat) {
+      // give this car its own copy of the paint so the damage doesn't spread to other cars
+      const own = c.visual.bodyMat.clone();
+      c.visual.bodyGroup.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh && m.material === c.visual.bodyMat) m.material = own;
+      });
+      c.visual.bodyMat = own;
+      this.damageMat = own;
+      own.userData.base = { color: own.color.clone(), rough: own.roughness, cc: own.clearcoat };
+    }
+    const m = this.damageMat;
+    if (m) {
+      const k = Math.min(1, dmg / 100);
+      const b = m.userData.base as { color: THREE.Color; rough: number; cc: number };
+      m.color.copy(b.color).lerp(new THREE.Color(0.18, 0.16, 0.14), k * 0.45);
+      m.roughness = b.rough + k * 0.5;
+      m.clearcoat = b.cc * (1 - k * 0.8);
+    }
+    if (dmg > 60 && this.mode === 'car' && Math.random() < dt * (dmg - 55) * 0.25) {
+      const v = c.vehicle;
+      const t = v.body.translation();
+      const f = new THREE.Vector3(0, 0, 1).applyQuaternion(v.currQuat);
+      const lv = v.body.linvel();
+      const at = new THREE.Vector3(t.x + f.x * v.spec.body.length * 0.32, t.y + 0.7, t.z + f.z * v.spec.body.length * 0.32);
+      this.engineSmoke?.emit(at, new THREE.Vector3(lv.x * 0.3, 1.2, lv.z * 0.3), 0.8, 2.2);
+    }
+  }
+
+  /** Sparks where the player's car scrapes something hard. */
+  private sparkBurst(strength: number): void {
+    if (!this.sparks) return;
+    const v = this.player.vehicle;
+    const t = v.body.translation();
+    const lv = v.body.linvel();
+    const n = Math.min(30, Math.round(6 + strength * 30));
+    for (let i = 0; i < n; i++) {
+      const at = new THREE.Vector3(t.x + (Math.random() - 0.5) * 2, t.y + 0.3, t.z + (Math.random() - 0.5) * 2);
+      const vel = new THREE.Vector3(lv.x * 0.4 + (Math.random() - 0.5) * 8, 2 + Math.random() * 4, lv.z * 0.4 + (Math.random() - 0.5) * 8);
+      this.sparks.emit(at, vel, 0.12 + Math.random() * 0.1, 0.4 + Math.random() * 0.4);
+    }
+  }
+
   /** Per-frame audio parameters from the player's car, the police and the game state. */
   private updateAudio(dt: number): void {
     const a = this.audio;
@@ -567,6 +622,7 @@ export class Game implements DebugHost {
       const g = force / this.player.vehicle.spec.mass;
       if (g > 6) this.audio.impact((g - 6) / 60);
       if (g > 12) this.freeRoam?.crash();
+      if (g > 14 && this.player.vehicle.kmh > 25) this.sparkBurst(Math.min(1, (g - 14) / 40));
       if (g > 20) this.race?.crash();
       if (g > 15) {
         this.player.vehicle.damage = Math.min(100, this.player.vehicle.damage + (g - 15) * 0.15);
@@ -988,6 +1044,15 @@ export class Game implements DebugHost {
     if (!this.tireFx) {
       this.tireFx = new TireFx(this.scene);
       this.tireFx.setPixelScale(window.innerHeight);
+      this.engineSmoke = new ParticlePool(this.scene, 160, new THREE.Color(0.12, 0.12, 0.13), { grow: 1.6, drag: 0.8, alpha: 0.55 });
+      this.engineSmoke.setPixelScale(window.innerHeight);
+      this.sparks = new ParticlePool(this.scene, 200, new THREE.Color(3, 1.6, 0.4), { additive: true, gravity: 9.8, drag: 0.5, alpha: 1 });
+      this.sparks.setPixelScale(window.innerHeight);
+    }
+    if (!this.paused) {
+      this.updateDamageLook(dt);
+      this.engineSmoke!.update(dt);
+      this.sparks!.update(dt);
     }
     if (!this.paused) {
       const vs = [...(this.mode === 'car' ? [this.player.vehicle] : []), ...(this.race?.vehicles() ?? []), ...(this.police?.vehicles() ?? [])];

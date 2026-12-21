@@ -146,3 +146,83 @@ export class TireFx {
     (this.smoke.material as THREE.ShaderMaterial).uniforms.uScale!.value = h * 0.22;
   }
 }
+
+/** A small pool of camera-facing soft particles (engine smoke, sparks). */
+export class ParticlePool {
+  private pts: THREE.Points;
+  private pos: Float32Array;
+  private data: Float32Array; // age 0..1, size
+  private vel: THREE.Vector3[] = [];
+  private life: Float32Array;
+  private next = 0;
+
+  constructor(
+    scene: THREE.Scene,
+    private max: number,
+    color: THREE.Color,
+    private opts: { additive?: boolean; gravity?: number; grow?: number; drag?: number; alpha?: number } = {},
+  ) {
+    this.pos = new Float32Array(max * 3);
+    this.data = new Float32Array(max * 2).fill(1);
+    this.life = new Float32Array(max);
+    for (let i = 0; i < max; i++) {
+      this.vel.push(new THREE.Vector3());
+      this.pos[i * 3 + 1] = -1000;
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('data', new THREE.BufferAttribute(this.data, 2).setUsage(THREE.DynamicDrawUsage));
+    const m = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: opts.additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+      uniforms: { uScale: { value: 160 }, uColor: { value: color }, uAlpha: { value: opts.alpha ?? 0.5 } },
+      vertexShader: `attribute vec2 data; varying float vA; uniform float uScale;
+        void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv;
+          float life = clamp(data.x, 0.0, 1.0); vA = 1.0 - life;
+          gl_PointSize = data.y * uScale / max(1.0, -mv.z); }`,
+      fragmentShader: `varying float vA; uniform vec3 uColor; uniform float uAlpha;
+        void main(){ vec2 c = gl_PointCoord - 0.5; float d = dot(c, c) * 4.0; float a = (1.0 - d) * vA * uAlpha;
+          if (a <= 0.0) discard; gl_FragColor = vec4(uColor, a); }`,
+    });
+    this.pts = new THREE.Points(g, m);
+    this.pts.frustumCulled = false;
+    scene.add(this.pts);
+  }
+
+  emit(at: THREE.Vector3, vel: THREE.Vector3, size: number, life: number): void {
+    const i = this.next;
+    this.next = (this.next + 1) % this.max;
+    this.pos.set([at.x, at.y, at.z], i * 3);
+    this.vel[i]!.copy(vel);
+    this.data[i * 2] = 0;
+    this.data[i * 2 + 1] = size;
+    this.life[i] = life;
+  }
+
+  update(dt: number): void {
+    const gr = this.opts.gravity ?? 0;
+    const grow = this.opts.grow ?? 0;
+    const drag = this.opts.drag ?? 1;
+    for (let i = 0; i < this.max; i++) {
+      const age = this.data[i * 2]!;
+      if (age >= 1) continue;
+      const na = age + dt / this.life[i]!;
+      this.data[i * 2] = na;
+      this.data[i * 2 + 1] = this.data[i * 2 + 1]! + dt * grow;
+      const v = this.vel[i]!;
+      v.y -= gr * dt;
+      v.multiplyScalar(Math.max(0, 1 - dt * drag));
+      this.pos[i * 3] = this.pos[i * 3]! + v.x * dt;
+      this.pos[i * 3 + 1] = this.pos[i * 3 + 1]! + v.y * dt;
+      this.pos[i * 3 + 2] = this.pos[i * 3 + 2]! + v.z * dt;
+      if (na >= 1) this.pos[i * 3 + 1] = -1000;
+    }
+    (this.pts.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+    (this.pts.geometry.attributes.data as THREE.BufferAttribute).needsUpdate = true;
+  }
+
+  setPixelScale(h: number): void {
+    (this.pts.material as THREE.ShaderMaterial).uniforms.uScale!.value = h * 0.22;
+  }
+}

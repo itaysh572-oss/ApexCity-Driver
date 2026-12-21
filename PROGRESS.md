@@ -19,3 +19,4 @@
 - 2026-12-21 05:20 GHOST finale: three announced stages across the city and the police join with three stars at 45% of the route; racers now steer around police cars. e2e checks the police join.
 - 2026-12-21 05:50 Breakable street lights: hitting a lamp post hides its instance, spawns a tumbling physics pole, costs the car some speed, and the lamp returns once the player is far away. e2e knocks one over. Joke cars no longer accept street races; busted test stands the player on a road first.
 - 2026-12-21 06:20 Tyre smoke (pooled soft particles, less in the rain) and skid marks (2400-segment ring buffer) from wheel slip, for the player, racers and police. Unit test for slip intensity.
+- 2026-12-21 06:45 Visible damage on the player's car (own paint copy goes dull and dirty with damage, black engine smoke above 60%) and sparks on hard impacts. Generic ParticlePool for effects.

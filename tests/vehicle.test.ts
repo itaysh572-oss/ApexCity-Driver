@@ -108,3 +108,13 @@ describe('vehicle physics', () => {
     expect(log[log.length - 1]!.z).toBeLessThan(-1);
   });
 });
+
+import { wheelSlip } from '../src/vehicles/effects';
+describe('tyre effects', () => {
+  test('slip intensity only for wheels on the ground and sliding', () => {
+    expect(wheelSlip({ contact: false, slipAngle: 1, slipRatio: 1 }, 20)).toBe(0);
+    expect(wheelSlip({ contact: true, slipAngle: 0.02, slipRatio: 0.05 }, 20)).toBe(0);
+    expect(wheelSlip({ contact: true, slipAngle: 0.5, slipRatio: 0 }, 20)).toBeGreaterThan(0.5);
+    expect(wheelSlip({ contact: true, slipAngle: 0, slipRatio: 2 }, 0)).toBe(1); // burnout
+  });
+});

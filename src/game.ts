@@ -24,6 +24,7 @@ import { PoliceSystem } from './ai/police';
 import { BALANCE } from './data/balance';
 import { AudioSystem } from './audio/audio';
 import { loadModelManifest, registerCarModel } from './vehicles/models';
+import { TireFx } from './vehicles/effects';
 import { formatMoney } from './core/math';
 import type { TrafficCar } from './ai/traffic';
 import { CameraRig } from './core/cameraRig';
@@ -99,6 +100,7 @@ export class Game implements DebugHost {
   freeRoam: FreeRoam | null = null;
   streetRaces: StreetRaces | null = null;
   breakables: Breakables | null = null;
+  tireFx: TireFx | null = null;
   phoneOpened = false;
   private menuT = 0;
   private fpsEl: HTMLDivElement | null = null;
@@ -983,6 +985,14 @@ export class Game implements DebugHost {
 
   render(dt: number): void {
     this.updateAudio(dt);
+    if (!this.tireFx) {
+      this.tireFx = new TireFx(this.scene);
+      this.tireFx.setPixelScale(window.innerHeight);
+    }
+    if (!this.paused) {
+      const vs = [...(this.mode === 'car' ? [this.player.vehicle] : []), ...(this.race?.vehicles() ?? []), ...(this.police?.vehicles() ?? [])];
+      this.tireFx.update(dt, vs, this.env.wet);
+    }
     const alpha = this.acc / FIXED_DT;
     const v = this.player.vehicle;
     v.interpolated(alpha, this.tmpPos, this.tmpQuat);

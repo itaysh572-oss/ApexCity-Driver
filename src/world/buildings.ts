@@ -804,7 +804,7 @@ export function fillBlock(b: Block, bb: BuildingBuilder, extras: ExtraProp[]): v
           }
         }
         if (d === 'oldtown' && rng.chance(0.7)) bb.gable(fp, top, rng.range(1.8, 3), seed);
-        else if (rng.chance(d === 'oldtown' ? 0.25 : 0.1)) {
+        else if (rng.chance(d === 'oldtown' ? 0.15 : 0.08)) {
           const p = quadPoint(fp, rng.range(0.3, 0.7), rng.range(0.3, 0.7));
           extras.push({ kind: 'watertower', x: p.x, z: p.z, y: top, yaw: rng.range(0, 3), s: 0.8 });
         }

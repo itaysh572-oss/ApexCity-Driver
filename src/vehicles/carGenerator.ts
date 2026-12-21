@@ -26,7 +26,7 @@ const shared = {
   // tinted, see-through glass: the cabin (seats, wheel, dash) shows behind it
   glass: new THREE.MeshStandardMaterial({ color: 0x0b1118, metalness: 0.9, roughness: 0.06, envMapIntensity: 1.4, transparent: true, opacity: 0.8, depthWrite: false }),
   tire: new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.92, metalness: 0 }),
-  rim: new THREE.MeshStandardMaterial({ color: 0xc8ccd2, metalness: 1, roughness: 0.22 }),
+  rim: new THREE.MeshStandardMaterial({ color: 0xd4d8de, metalness: 0.85, roughness: 0.32 }),
   rimDark: new THREE.MeshStandardMaterial({ color: 0x2a2c30, metalness: 0.9, roughness: 0.35 }),
   trim: new THREE.MeshStandardMaterial({ color: 0x18191b, roughness: 0.6, metalness: 0.2 }),
   chrome: new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 1, roughness: 0.08 }),
@@ -505,14 +505,24 @@ function buildTemplate(def: CarDef): Template {
   const tire = new THREE.CylinderGeometry(r, r, wheelWidth, 20, 1);
   tire.rotateZ(Math.PI / 2);
   const rimParts: THREE.BufferGeometry[] = [];
-  const disc = new THREE.CylinderGeometry(r * 0.68, r * 0.68, wheelWidth * 1.02, 16, 1);
+  // recessed barrel, five spokes standing proud of it, a polished lip on each face and a hub cap
+  const disc = new THREE.CylinderGeometry(r * 0.66, r * 0.66, wheelWidth * 0.72, 16, 1);
   disc.rotateZ(Math.PI / 2);
   rimParts.push(disc);
   for (let i = 0; i < 5; i++) {
-    const s = new THREE.BoxGeometry(wheelWidth * 1.06, r * 0.12, r * 1.2);
+    const s = new THREE.BoxGeometry(wheelWidth * 1.0, r * 0.13, r * 1.22);
     s.rotateX((i / 5) * Math.PI);
     rimParts.push(s);
   }
+  for (const sx of [1, -1]) {
+    const lip = new THREE.TorusGeometry(r * 0.665, r * 0.045, 5, 22);
+    lip.rotateY(Math.PI / 2);
+    lip.translate((sx * wheelWidth) / 2, 0, 0);
+    rimParts.push(lip);
+  }
+  const hub = new THREE.CylinderGeometry(r * 0.17, r * 0.2, wheelWidth * 1.08, 10, 1);
+  hub.rotateZ(Math.PI / 2);
+  rimParts.push(hub);
 
   // Cabin seen through the glass: dashboard, steering wheel (left-hand drive), seats
   if (!B.roofless && style !== 'bus') {

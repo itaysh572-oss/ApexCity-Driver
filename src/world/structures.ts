@@ -148,6 +148,33 @@ export function buildStructures(city: CityData, world: RAPIER.World, heightAt: (
     if (pillars.length) group.add(new THREE.Mesh(mergeGeometries(pillars)!, concrete));
   }
 
+  // ---------- Roundabouts: island with a curb, grass, palms and a sculpture ----------
+  for (const n of city.nodes) {
+    if (!n.roundabout) continue;
+    const R = n.roundabout.island;
+    const y = n.y;
+    const curb = new THREE.Mesh(new THREE.CylinderGeometry(R, R + 0.15, 0.32, 40), new THREE.MeshStandardMaterial({ color: 0xd8d4cc, roughness: 0.8 }));
+    curb.position.set(n.x, y + 0.16, n.z);
+    const grass = new THREE.Mesh(new THREE.CylinderGeometry(R - 0.35, R - 0.35, 0.36, 40), new THREE.MeshStandardMaterial({ color: 0x3f7a35, roughness: 1 }));
+    grass.position.set(n.x, y + 0.18, n.z);
+    // a twisting stack of tilted plates: the "Old Town Knot"
+    const art = new THREE.Group();
+    const plateMat = new THREE.MeshStandardMaterial({ color: 0xc9a25a, metalness: 0.85, roughness: 0.3 });
+    for (let i = 0; i < 7; i++) {
+      const plate = new THREE.Mesh(new THREE.BoxGeometry(1.6 - i * 0.12, 0.5, 0.3), plateMat);
+      plate.position.y = 0.8 + i * 0.55;
+      plate.rotation.y = i * 0.45;
+      plate.rotation.z = 0.15;
+      art.add(plate);
+    }
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.6, 1.4), new THREE.MeshStandardMaterial({ color: 0x8c8a86, roughness: 0.9 }));
+    plinth.position.y = 0.3;
+    art.add(plinth);
+    art.position.set(n.x, y + 0.36, n.z);
+    group.add(curb, grass, art);
+    world.createCollider(RAPIER.ColliderDesc.cylinder(0.5, R).setTranslation(n.x, y + 0.5, n.z).setFriction(0.4));
+  }
+
   group.traverse((o) => {
     const m = o as THREE.Mesh;
     if (m.isMesh) {

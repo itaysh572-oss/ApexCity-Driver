@@ -22,6 +22,8 @@ export interface RoadNode {
   z: number;
   edges: number[];
   light: boolean; // has traffic lights
+  /** Roundabout: island radius and the radius cars circulate at (metres). */
+  roundabout?: { island: number; ring: number };
   district: DistrictId;
   gx: number; // grid indices (-1 for non-grid nodes)
   gz: number;
@@ -265,6 +267,27 @@ export function generateCity(seed = CITY_SEED): CityData {
     const kinds = n.edges.map((id) => edges[id]!.kind);
     const major = kinds.some((k) => k === 'avenue' || k === 'boulevard' || k === 'highway');
     n.light = major || (n.district === 'downtown') || (deg === 4 && rng.chance(0.35));
+  }
+
+  // One roundabout: the four-way crossing on Central Avenue in Old Town (no traffic lights there)
+  {
+    let best: RoadNode | null = null;
+    let bd = Infinity;
+    for (const n of nodes) {
+      const es = n.edges.map((id) => edges[id]!).filter((e) => !e.removed);
+      if (es.length !== 4 || n.gx < 0 || n.district !== 'oldtown') continue;
+      if (es.some((e) => e.kind === 'highway' || e.kind === 'canyon')) continue;
+      if (es.filter((e) => e.kind === 'avenue').length < 2) continue;
+      const d = Math.hypot(n.x + 956, n.z + 56);
+      if (d < bd) {
+        bd = d;
+        best = n;
+      }
+    }
+    if (best) {
+      best.roundabout = { island: 4.6, ring: 7.8 };
+      best.light = false;
+    }
   }
 
   // Blocks

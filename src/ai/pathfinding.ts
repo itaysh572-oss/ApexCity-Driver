@@ -100,7 +100,57 @@ export function routePoints(city: CityData, path: number[], laneOffset: (e: Road
       out.push({ x: p.x - tz * off, y: p.y, z: p.z + tx * off });
     }
   }
-  return densify(out, 4);
+  return densify(applyRoundabouts(city, path, out), 4);
+}
+
+/**
+ * Path around a roundabout from lane end `a` to lane start `b`: merge onto the ring, circulate the
+ * way right-hand traffic does (turn right on entry), leave toward `b`. `yaw` is the heading at `a`.
+ */
+export function roundaboutArc(a: P3, b: P3, c: { x: number; y: number; z: number }, ring: number, yaw: number): P3[] {
+  const ta = Math.atan2(a.z - c.z, a.x - c.x);
+  const tb = Math.atan2(b.z - c.z, b.x - c.x);
+  // right of the heading (same convention as the route driver: + = right)
+  const rx = -Math.cos(yaw);
+  const rz = Math.sin(yaw);
+  const d = -Math.sin(ta) * rx + Math.cos(ta) * rz >= 0 ? 1 : -1;
+  const TAU = Math.PI * 2;
+  let span = (((tb - ta) * d) % TAU + TAU) % TAU;
+  const merge = 0.45;
+  if (span < merge * 2 + 0.2) span += TAU; // U-turn or a near miss of the exit: go all the way round
+  const out: P3[] = [];
+  const n = Math.max(4, Math.ceil(((span - merge * 2) * ring) / 2.5));
+  for (let i = 0; i <= n; i++) {
+    const t = ta + d * (merge + ((span - merge * 2) * i) / n);
+    out.push({ x: c.x + Math.cos(t) * ring, y: c.y, z: c.z + Math.sin(t) * ring });
+  }
+  return [a, ...out, b];
+}
+
+/** Replace the part of a route that crosses roundabout nodes with the way round the island. */
+export function applyRoundabouts(city: CityData, path: number[], pts: P3[]): P3[] {
+  let out = pts;
+  for (let i = 1; i < path.length - 1; i++) {
+    const n = city.nodes[path[i]!]!;
+    if (!n.roundabout) continue;
+    const cut = n.roundabout.ring + 3.5;
+    let k0 = -1;
+    let k1 = -1;
+    for (let k = 0; k < out.length; k++) {
+      if (Math.hypot(out[k]!.x - n.x, out[k]!.z - n.z) < cut) {
+        if (k0 < 0) k0 = k;
+        k1 = k;
+      } else if (k0 >= 0) break;
+    }
+    if (k0 < 1 || k1 >= out.length - 1) continue;
+    const a = out[k0 - 1]!;
+    const pa = out[Math.max(0, k0 - 2)]!;
+    const b = out[k1 + 1]!;
+    const yaw = Math.atan2(a.x - pa.x, a.z - pa.z);
+    const arc = roundaboutArc(a, b, n, n.roundabout.ring, yaw).slice(1, -1);
+    out = [...out.slice(0, k0), ...arc, ...out.slice(k1 + 1)];
+  }
+  return out;
 }
 
 /** Resample a polyline so consecutive points are at most `step` metres apart. */

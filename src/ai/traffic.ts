@@ -7,7 +7,7 @@ import { DISTRICTS, districtAt } from '../data/districts';
 import { createCarVisual, type CarVisual } from '../vehicles/carGenerator';
 import type { CityData, P3, RoadEdge } from '../world/cityGen';
 import { nodeRadius, trimPolyline } from '../world/roads';
-import { otherEnd } from './pathfinding';
+import { densify, otherEnd, roundaboutArc } from './pathfinding';
 import { approachAxis, type TrafficLights } from './trafficLights';
 
 /**
@@ -311,7 +311,7 @@ export class TrafficSystem {
     // For straight crossings use the midpoint (avoid swinging through the centre)
     const straight = Math.abs((a.x - node.x) * (b.z - node.z) - (a.z - node.z) * (b.x - node.x)) < 4;
     const mid = straight ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 } : ctrl;
-    c.path = bezier(a, mid, b, 8);
+    c.path = node.roundabout ? densify(roundaboutArc(a, b, node, node.roundabout.ring, c.yaw), 2) : bezier(a, mid, b, 8);
     c.pathIdx = 0;
     c.segT = 0;
     c.onJunction = true;

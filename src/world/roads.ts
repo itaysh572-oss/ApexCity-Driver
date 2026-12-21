@@ -29,6 +29,7 @@ export function nodeRadius(city: CityData, n: RoadNode): number {
     r = Math.max(r, e.width / 2);
   }
   if (deg <= 1) return 0;
+  if (n.roundabout) return r + 4.5; // a bigger paved circle around the island
   if (n.gx < 0) return deg > 2 ? r + 1 : 0;
   return deg === 2 && isStraight(city, n) ? 0 : r + 1.5;
 }

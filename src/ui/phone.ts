@@ -47,6 +47,7 @@ export function openPhone(game: Game, tab: PhoneTab = 'messages'): void {
     const fr = game.freeRoam;
     if (fr) {
       body += `<div class="row"><span>Stunt jumps</span><b>${p.stuntJumps.length} / ${fr.ramps.length}</b></div>`;
+      if (game.billboards) body += `<div class="row"><span>Billboards smashed</span><b>${p.billboards.length} / ${game.billboards.boards.length}</b></div>`;
       body += '<h3 style="margin:12px 0 4px">Speed cameras</h3>';
       body += fr.cams
         .map((c) => {

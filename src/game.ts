@@ -19,6 +19,7 @@ import { Tutorial } from './gameplay/tutorial';
 import { FreeRoam } from './gameplay/freeRoam';
 import { StreetRaces, acceptChance } from './gameplay/streetRace';
 import { Breakables } from './gameplay/breakables';
+import { Billboards } from './gameplay/billboards';
 import { ApexController } from './gameplay/apexController';
 import { RIVALS } from './data/rivals';
 import { PoliceSystem } from './ai/police';
@@ -102,6 +103,7 @@ export class Game implements DebugHost {
   freeRoam: FreeRoam | null = null;
   streetRaces: StreetRaces | null = null;
   breakables: Breakables | null = null;
+  billboards: Billboards | null = null;
   tireFx: TireFx | null = null;
   private engineSmoke: ParticlePool | null = null;
   private sparks: ParticlePool | null = null;
@@ -262,6 +264,7 @@ export class Game implements DebugHost {
     if (this.city) this.freeRoam = new FreeRoam(this);
     if (this.city) this.streetRaces = new StreetRaces(this);
     if (this.city) this.breakables = new Breakables(this, this.city.props);
+    if (this.city) this.billboards = new Billboards(this);
     this.renderer.domElement.addEventListener('mousemove', (e) => {
       if (document.pointerLockElement === this.renderer.domElement || e.buttons) {
         this.mouseDX += e.movementX;
@@ -1009,6 +1012,7 @@ export class Game implements DebugHost {
       if (!this.menuMode) {
         this.tutorial?.update(dt);
         this.freeRoam?.update(dt);
+        this.billboards?.update(dt, this.env.night);
         this.streetRaces?.update(dt);
         this.profile.playtime += dt;
         if (this.mode === 'car') {
@@ -1739,6 +1743,31 @@ export class Game implements DebugHost {
     this.autopilot = backup;
     fr.slowMo = 1;
     if (!this.profile.stuntJumps.includes(r.id)) fails.push('stunt jump not registered');
+    // billboard: line up 30 m in front of a roadside board and drive through it
+    const bbs = this.billboards;
+    if (bbs && bbs.boards.length) {
+      if (bbs.boards.length < 12) fails.push(`only ${bbs.boards.length} billboards placed`);
+      const b = bbs.boards[bbs.boards.length - 1]!;
+      const nx = Math.sin(b.yaw);
+      const nz = Math.cos(b.yaw);
+      this.autopilot = () => ({ throttle: 0.7, brake: 0, steer: 0, handbrake: false, boost: false });
+      v.damage = 0;
+      this.teleport(b.x + nx * 12, b.z + nz * 12, true, b.yaw + Math.PI);
+      this.traffic?.clear();
+      this.simulate(0.3);
+      v.damage = 0;
+      v.body.setLinvel({ x: -nx * 16, y: 0, z: -nz * 16 }, true);
+      for (const w of v.wheels) w.omega = 16 / w.radius;
+      for (let i = 0; i < 240 && b.group.visible; i++) {
+        this.simulate(1 / 60);
+        bbs.update(1 / 60, 0);
+      }
+      this.autopilot = backup;
+      if (b.group.visible) {
+        const p = v.body.translation();
+        fails.push(`billboard not smashed (car at ${p.x.toFixed(0)},${p.z.toFixed(0)}, board ${b.x.toFixed(0)},${b.z.toFixed(0)}, ${v.kmh.toFixed(0)} km/h, mode ${this.mode}, gear ${v.gear}, dmg ${v.damage.toFixed(0)}, owned ${this.player.owned?.id ?? "none"})`);
+      }
+    }
     // car meet: park at night at the harbor meetup
     const meet = this.city!.data.pois.find((q) => q.kind === 'meetup');
     if (meet) {
@@ -1758,9 +1787,10 @@ export class Game implements DebugHost {
       else if (this.profile.cash <= cash) fails.push('car meet paid nothing');
       this.setHour(hour);
     }
-    this.lastExtrasInfo = `meet ${fr.lastRating?.score ?? '-'}/100, tokens ${this.profile.tokens.length}, cams ${fr.cams.length}, jumps ${this.profile.stuntJumps.length}/${fr.ramps.length}`;
+    this.lastExtrasInfo = `billboards ${this.profile.billboards.length}/${this.billboards?.boards.length ?? 0}, meet ${fr.lastRating?.score ?? '-'}/100, tokens ${this.profile.tokens.length}, cams ${fr.cams.length}, jumps ${this.profile.stuntJumps.length}/${fr.ramps.length}`;
     this.profile.tokens = [];
     this.profile.stuntJumps = [];
+    this.billboards?.restore();
     return fails;
   }
   lastExtrasInfo = '';
@@ -1829,6 +1859,7 @@ export class Game implements DebugHost {
     this.screens.close();
     // the GHOST finale: police join halfway
     const ghost = RIVALS[9]!;
+    const hourBefore = this.env.hour;
     this.setHour(23);
     const gr = this.beginRace(ghost.race, { rival: { name: ghost.name, carId: ghost.carId, color: ghost.color, level: ghost.level } });
     if (gr) {
@@ -1839,6 +1870,7 @@ export class Game implements DebugHost {
       this.endRace();
       this.calmPolice();
     }
+    this.setHour(hourBefore);
     // restore a clean profile for later steps
     this.profile.apex = { beaten: [], crewWins: {}, notified: [], pinkSlips: [] };
     this.profile.garage = this.profile.garage.slice(0, before);

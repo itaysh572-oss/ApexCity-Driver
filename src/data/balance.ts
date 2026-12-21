@@ -14,7 +14,7 @@ export const BALANCE = {
   raceRep: { base: 100, positionMult: [1, 0.6, 0.35, 0.2, 0.1, 0.05, 0, 0] },
   streetBetDefault: 250,
 
-  freeRoam: { driftCashPerPoint: 0.02, nearMissCash: 8, stuntJumpCash: 400, tokenCash: 1000 },
+  freeRoam: { driftCashPerPoint: 0.02, nearMissCash: 8, stuntJumpCash: 400, tokenCash: 1000, billboardCash: 750 },
 
   // Repairs and services
   repairCostPerDamage: 6, // per damage point (0..100)

@@ -16,7 +16,7 @@ const SPORTY = ['jdm', 'muscle', 'super', 'hot-hatch', 'grip', 'drift', 'gt', 'h
 
 export function acceptChance(tags: string[], night: number): number {
   const sporty = tags.some((t) => SPORTY.includes(t));
-  if (tags.includes('heavy') || tags.includes('bus') || tags.includes('taxi') || tags.includes('police')) return 0;
+  if (tags.includes('heavy') || tags.includes('bus') || tags.includes('taxi') || tags.includes('police') || tags.includes('joke')) return 0;
   return (sporty ? 0.45 : 0.12) + night * (sporty ? 0.4 : 0.15);
 }
 

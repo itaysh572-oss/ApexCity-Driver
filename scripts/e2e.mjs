@@ -88,6 +88,8 @@ try {
     g.testFailures.push(...rivalFails);
     const streetFails = step('testStreet', () => (g.testStreet ? g.testStreet() : []));
     g.testFailures.push(...streetFails);
+    const breakFails = step('testBreakables', () => (g.testBreakables ? g.testBreakables() : []));
+    g.testFailures.push(...breakFails);
     const extrasFails = step('testExtras', () => (g.testExtras ? g.testExtras() : []));
     g.testFailures.push(...extrasFails);
     const policeFails = step('testPolice', () => (g.testPolice ? g.testPolice() : []));

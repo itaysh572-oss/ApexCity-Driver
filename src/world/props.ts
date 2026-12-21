@@ -58,6 +58,14 @@ export class Props {
   poolMat: THREE.MeshBasicMaterial;
   neonMats: THREE.MeshStandardMaterial[] = [];
   trees: { x: number; z: number }[] = [];
+  // street light instances (for breakable lamps)
+  poleMesh!: THREE.InstancedMesh;
+  headMesh!: THREE.InstancedMesh;
+  poolMesh!: THREE.InstancedMesh;
+  poleMats: THREE.Matrix4[] = [];
+  poolMats: THREE.Matrix4[] = [];
+  poleGeo!: THREE.BufferGeometry;
+  poleMat!: THREE.Material;
 
   constructor(city: CityData, extras: ExtraProp[], heightAt: (x: number, z: number) => number) {
     const rng = new Rng(77);
@@ -125,11 +133,17 @@ export class Props {
     arm.translate(0, 7.9, 1.1);
     const head = new THREE.BoxGeometry(0.35, 0.12, 0.7);
     head.translate(0, 7.8, 2.2);
-    this.group.add(makeInstanced(mergeAll([pole, arm]), metal, poleMats, undefined, true));
-    this.group.add(makeInstanced(head, this.lampHeadMat, poleMats));
+    this.poleGeo = mergeAll([pole, arm]);
+    this.poleMat = metal;
+    this.poleMesh = makeInstanced(this.poleGeo, metal, poleMats, undefined, true);
+    this.headMesh = makeInstanced(head, this.lampHeadMat, poleMats);
+    this.poleMats = poleMats;
+    this.poolMats = poolMats;
+    this.group.add(this.poleMesh, this.headMesh);
     const pool = new THREE.PlaneGeometry(14, 14);
     pool.rotateX(-Math.PI / 2);
     const poolMesh = makeInstanced(pool, this.poolMat, poolMats);
+    this.poolMesh = poolMesh;
     poolMesh.renderOrder = 2;
     this.group.add(poolMesh);
 

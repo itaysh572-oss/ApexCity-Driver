@@ -16,7 +16,8 @@ import { openPhone } from './ui/phone';
 import { openMainMenu, openMap, openPause, openSettings } from './ui/menus';
 import { Tutorial } from './gameplay/tutorial';
 import { FreeRoam } from './gameplay/freeRoam';
-import { StreetRaces } from './gameplay/streetRace';
+import { StreetRaces, acceptChance } from './gameplay/streetRace';
+import { Breakables } from './gameplay/breakables';
 import { ApexController } from './gameplay/apexController';
 import { RIVALS } from './data/rivals';
 import { PoliceSystem } from './ai/police';
@@ -97,6 +98,7 @@ export class Game implements DebugHost {
   tutorial: Tutorial | null = null;
   freeRoam: FreeRoam | null = null;
   streetRaces: StreetRaces | null = null;
+  breakables: Breakables | null = null;
   phoneOpened = false;
   private menuT = 0;
   private fpsEl: HTMLDivElement | null = null;
@@ -251,6 +253,7 @@ export class Game implements DebugHost {
     if (this.city) this.apex = new ApexController(this);
     if (this.city) this.freeRoam = new FreeRoam(this);
     if (this.city) this.streetRaces = new StreetRaces(this);
+    if (this.city) this.breakables = new Breakables(this, this.city.props);
     this.renderer.domElement.addEventListener('mousemove', (e) => {
       if (document.pointerLockElement === this.renderer.domElement || e.buttons) {
         this.mouseDX += e.movementX;
@@ -514,6 +517,7 @@ export class Game implements DebugHost {
     p.postStep(dt);
     this.race?.postStep(dt);
     this.police?.postStep(dt);
+    this.breakables?.postStep(dt);
     this.abandoned?.vehicle.postStep(dt);
     // collect first, handle after: game code must never run (or throw) inside the engine's callback
     const impacts: [RAPIER.Collider, RAPIER.Collider, number][] = [];
@@ -1550,6 +1554,8 @@ export class Game implements DebugHost {
       prev?.();
     };
     pol.clearAll();
+    const here = this.playerFocus();
+    this.teleport(here.x, here.z); // stand on a road the police can reach
     this.setHeat(2);
     for (let i = 0; i < 80 && !busted; i++) this.simulate(1);
     pol.onBusted = prev;
@@ -1580,6 +1586,32 @@ export class Game implements DebugHost {
     return fails;
   }
   lastPoliceInfo = '';
+
+  /** e2e: knock over a street light. */
+  testBreakables(): string[] {
+    const br = this.breakables;
+    if (!br || !this.city) return [];
+    this.calmPolice();
+    const lights = this.city.props.lights;
+    const l = lights[Math.floor(lights.length / 3)]!;
+    const v = this.player.vehicle;
+    const backup = this.autopilot;
+    this.autopilot = () => ({ throttle: 0.5, brake: 0, steer: 0, handbrake: false, boost: false });
+    const before = br.count;
+    const rd = nearestRoadPoint(this.city.data.nodes, this.city.data.edges, l.x, l.z);
+    for (const yaw of [rd.yaw, rd.yaw + Math.PI]) {
+      const fx = Math.sin(yaw);
+      const fz = Math.cos(yaw);
+      v.reset(new THREE.Vector3(l.x - fx * 18, l.y + 0.9, l.z - fz * 18), yaw);
+      v.body.setLinvel({ x: fx * 18, y: 0, z: fz * 18 }, true);
+      for (const w of v.wheels) w.omega = 18 / w.radius;
+      for (let i = 0; i < 120 && br.count === before; i++) this.simulate(1 / 60);
+      if (br.count > before) break;
+    }
+    this.autopilot = backup;
+    this.simulate(1);
+    return br.count > before ? [] : ['driving into a street light did not knock it over'];
+  }
 
   /** e2e: free-roam extras. Collect a token, trigger a speed camera, land a stunt jump. */
   testExtras(): string[] {
@@ -1636,7 +1668,7 @@ export class Game implements DebugHost {
     const fails: string[] = [];
     const sr = this.streetRaces;
     if (!sr || !this.traffic) return fails;
-    const c = this.traffic.cars.find((x) => !x.wrecked && x.def.tags.some((t) => ['jdm', 'muscle', 'hot-hatch', 'luxury', 'ev', 'suv'].includes(t))) ?? this.traffic.cars.find((x) => !x.wrecked);
+    const c = this.traffic.cars.find((x) => !x.wrecked && acceptChance(x.def.tags, 1) > 0);
     if (!c) return ['no traffic car to challenge'];
     if (!sr.challenge(c) || !this.race) return ['street race did not start'];
     const race = this.race;

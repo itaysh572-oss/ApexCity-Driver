@@ -2499,14 +2499,18 @@ export class Game implements DebugHost {
     // the player pulls over to the side so only the AI is measured
     const backupAp = this.autopilot;
     this.autopilot = () => ({ throttle: 0, brake: 0, steer: 0, handbrake: true, boost: false });
+    const trail: string[] = [];
     for (let i = 0; i < 25; i++) {
       this.simulate(1);
       this.race?.update(1);
+      const rr = race.racers.find((x) => x.name === r.name);
+      const tt = rr?.ent?.vehicle.body.translation();
+      if (rr && tt && i % 3 === 2) trail.push(`${rr.progress.toFixed(0)}m@${tt.x.toFixed(0)},${tt.z.toFixed(0)}/${rr.ent!.vehicle.kmh.toFixed(0)}kmh`);
     }
     this.autopilot = backupAp;
     const rv = race.racers.find((x) => x.name === r.name);
     if (!rv) fails.push('rival not on the grid');
-    else if (rv.progress < 100) fails.push(`rival made little progress (${rv.progress.toFixed(0)} m)`);
+    else if (rv.progress < 100) fails.push(`rival made little progress (${rv.progress.toFixed(0)} m): ${trail.join(' ')}`);
     this.apex.afterRivalRace({ event: r.race, position: 0, time: 60, cash: 0, rep: 0, won: true, table: [] });
     const btn = [...(this.screens.current?.querySelectorAll('button') ?? [])].find((b) => b.textContent?.startsWith('Take their car'));
     if (!btn) fails.push('pink slip screen missing');

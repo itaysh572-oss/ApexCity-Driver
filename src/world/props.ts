@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { Rng } from '../core/rng';
 import type { ExtraProp } from './buildings';
 import type { CityData } from './cityGen';
-import { nodeRadius } from './roads';
+import { nodeRadius, ROAD_Y } from './roads';
 
 /** Instanced static props: street lights, trees, palms, containers, benches, rooftop clutter, etc. */
 export interface PropUniforms {
@@ -152,6 +152,47 @@ export class Props {
     this.poolMesh = poolMesh;
     poolMesh.renderOrder = 2;
     this.group.add(poolMesh);
+
+    // ---------- Road details: manhole covers and darker asphalt patches in the lanes ----------
+    const holeMats: THREE.Matrix4[] = [];
+    const patchMats: THREE.Matrix4[] = [];
+    for (const e of city.edges) {
+      if (e.removed || e.kind === 'highway' || e.kind === 'canyon') continue;
+      const pts = e.points;
+      const ra = nodeRadius(city, city.nodes[e.a]!) + 4;
+      const rb = nodeRadius(city, city.nodes[e.b]!) + 4;
+      let acc = rng.range(10, 30);
+      let travelled = 0;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i]!;
+        const b = pts[i + 1]!;
+        const L = Math.hypot(b.x - a.x, b.z - a.z);
+        while (acc < L) {
+          const t = acc / L;
+          const s2 = travelled + acc;
+          if (s2 > ra && s2 < e.length - rb) {
+            const dx = (b.x - a.x) / L;
+            const dz = (b.z - a.z) / L;
+            const lane = rng.int(0, Math.max(1, e.lanes * 2) - 1) - e.lanes + 0.5;
+            const off = lane * e.laneWidth + rng.range(-0.4, 0.4);
+            const x = a.x + (b.x - a.x) * t - dz * off;
+            const z = a.z + (b.z - a.z) * t + dx * off;
+            const y = a.y + (b.y - a.y) * t;
+            const yaw = Math.atan2(dx, dz);
+            if (rng.chance(0.6)) holeMats.push(mat(x, y + ROAD_Y + 0.012, z, rng.range(0, 6.28)));
+            else patchMats.push(matS(x, y + ROAD_Y + 0.008, z, yaw + rng.range(-0.15, 0.15), rng.range(0.8, 2.0), 1, rng.range(1.0, 3.2)));
+          }
+          acc += rng.range(28, 60);
+        }
+        acc -= L;
+        travelled += L;
+      }
+    }
+    const holeGeo = new THREE.CylinderGeometry(0.36, 0.36, 0.02, 16);
+    this.group.add(makeInstanced(holeGeo, new THREE.MeshStandardMaterial({ color: 0x5a5c60, roughness: 0.55, metalness: 0.6, map: manholeTexture(), polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), holeMats));
+    const patchGeo = new THREE.PlaneGeometry(1, 1);
+    patchGeo.rotateX(-Math.PI / 2);
+    this.group.add(makeInstanced(patchGeo, new THREE.MeshStandardMaterial({ color: 0x24262a, roughness: 0.97, transparent: true, opacity: 0.55, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), patchMats));
 
     // ---------- Vegetation ----------
     const treeMats: THREE.Matrix4[] = [];
@@ -436,6 +477,32 @@ function shadeY(g: THREE.BufferGeometry, lo: number, hi: number): THREE.BufferGe
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   g.computeVertexNormals();
   return g;
+}
+
+/** A cast-iron cover: rim, concentric rings and a cross grip pattern. */
+function manholeTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#b8b8b8';
+  g.fillRect(0, 0, 64, 64);
+  g.strokeStyle = '#6a6a6a';
+  g.lineWidth = 3;
+  for (const r of [29, 20, 11]) {
+    g.beginPath();
+    g.arc(32, 32, r, 0, Math.PI * 2);
+    g.stroke();
+  }
+  g.lineWidth = 1.5;
+  for (let k = -24; k <= 24; k += 6) {
+    g.beginPath();
+    g.moveTo(32 + k, 6);
+    g.lineTo(32 + k, 58);
+    g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }
 
 /** Horizontal slats of a roller shutter. */

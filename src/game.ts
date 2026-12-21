@@ -2552,6 +2552,9 @@ export class Game implements DebugHost {
     this.hud.setObjective('');
     if (this.race) this.endRace();
     this.hud.center('', 0.01);
+    // a regression run before the shots can end in a bust or a result panel: close it, drop the stars
+    this.screens.close();
+    this.police?.heat.clear();
     const set = (h: number, w: WeatherKind) => {
       this.setHour(h);
       this.setWeather(w);
@@ -2569,7 +2572,7 @@ export class Game implements DebugHost {
         break;
       case 'downtown-night':
         set(22.5, 'clear');
-        fc(240, 60, 300, 0, 60, -60);
+        fc(300, 115, 430, 0, 50, -60);
         break;
       case 'harbor':
         set(17.8, 'clear');

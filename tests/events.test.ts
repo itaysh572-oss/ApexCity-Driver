@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { courierPay, courierTime, hotCarBonus, rushTime, taxiFare, taxiTime, taxiTip, taxiTipFor, valetPay } from '../src/gameplay/events';
+import { courierPay, courierTime, hotCarBonus, rushTime, taxiFare, taxiTime, taxiTip, taxiTipFor, valetPay, jobStars } from '../src/gameplay/events';
 
 describe('dynamic events', () => {
   test('courier time and pay grow with distance', () => {
@@ -34,5 +34,13 @@ describe('dynamic events', () => {
     expect(taxiTipFor('nervous', 1000, 0, 1, 0.5)).toBeLessThan(taxiTipFor('normal', 1000, 0, 1, 0.5));
     expect(taxiTipFor('rushed', 1000, 0, 0, 0.5)).toBeGreaterThan(taxiTipFor('rushed', 1000, 0, 0, 0.1));
     expect(taxiTipFor('rushed', 1000, 0, 0, 0)).toBe(200);
+  });
+  test('job stars: 1 to 3, pay-judged and clock-judged', () => {
+    expect(jobStars('courier', 1, 0)).toBe(3);
+    expect(jobStars('courier', 0.7, 1)).toBe(2);
+    expect(jobStars('valet', 0.2, 1)).toBe(1);
+    expect(jobStars('rush', 0, 0.5)).toBe(3);
+    expect(jobStars('rush', 1, 0.05)).toBe(1);
+    expect(jobStars('hotcar', 0, 0.4)).toBe(2);
   });
 });

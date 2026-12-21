@@ -45,6 +45,13 @@ export function openPhone(game: Game, tab: PhoneTab = 'messages'): void {
       ['Apex Tokens', `${p.tokens.length} / 30`],
     ];
     body = rows.map(([a, b]) => `<div class="row"><span>${a}</span><b>${b}</b></div>`).join('');
+    // best rating per side job
+    const js = s.jobStars ?? {};
+    const jobNames: [string, string][] = [['courier', 'Courier'], ['hotcar', 'Hot car'], ['rush', 'Checkpoint rush'], ['taxi', 'Taxi'], ['valet', 'Valet']];
+    if (Object.keys(js).length) {
+      body += '<h3 style="margin:12px 0 4px">Best job ratings</h3>';
+      body += jobNames.map(([k, n]) => `<div class="row"><span>${n}</span><b style="color:#ffd000">${js[k] ? '★'.repeat(js[k]!) + '☆'.repeat(3 - js[k]!) : '<span class="muted">not yet</span>'}</b></div>`).join('');
+    }
     // trophy shelf: every Apex rival beaten, with what was taken
     const beatenRivals = RIVALS.filter((r) => p.apex.beaten.includes(r.rank));
     if (beatenRivals.length) {

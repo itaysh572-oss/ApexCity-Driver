@@ -66,6 +66,17 @@ export function valetPay(price: number, dist: number, damageTaken: number): numb
   const mult = damageTaken < 0.5 ? 1.25 : Math.max(0, 1 - damageTaken * 0.06);
   return Math.max(0, Math.round((base * mult) / 10) * 10);
 }
+/**
+ * Job rating, 1 to 3 stars. Pay-judged jobs (courier, taxi, valet) compare what was paid with the
+ * best possible pay; clock-judged jobs (rush, hot car) look at the share of time left.
+ */
+export function jobStars(kind: EventKind, payRatio: number, timeLeftFrac: number): number {
+  const q = kind === 'rush' ? Math.min(1, timeLeftFrac * 2.5) : kind === 'hotcar' ? Math.min(1, timeLeftFrac * 1.6) : payRatio;
+  return 1 + (q >= 0.6 ? 1 : 0) + (q >= 0.9 ? 1 : 0);
+}
+export function starText(n: number): string {
+  return '★'.repeat(n) + '☆'.repeat(Math.max(0, 3 - n));
+}
 export function hotCarBonus(price: number): number {
   return Math.round((price * 0.06) / 50) * 50;
 }
@@ -87,6 +98,8 @@ interface Active {
   scareCd?: number;
   fastT?: number;
   passenger?: Ped | null;
+  startT?: number;
+  bestPay?: number;
   mood?: TaxiMood;
   timeAllowed?: number;
   prevCar?: OwnedCar;
@@ -128,6 +141,7 @@ export class Events {
   private ringMesh: THREE.Mesh;
   completed = 0;
   lastResult = '';
+  lastStars = 0;
 
   constructor(private game: Game) {
     const beamMat = new THREE.MeshBasicMaterial({ color: 0xffd000, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending });
@@ -254,6 +268,7 @@ export class Events {
     } else {
       this.active = { kind: 'rush', deadline: this.t + rushTime(pd.len ?? 1000), target: pd.target, reward: o.reward, damage0: 0, rings: pd.rings, ring: 0, label: 'Checkpoint rush' };
     }
+    this.active.startT = this.t;
     g.setWaypoint(this.active.target.x, this.active.target.z);
     g.hud.center(o.title.toUpperCase(), 2, 'good');
   }
@@ -410,8 +425,16 @@ export class Events {
       g.addRep(Math.round(30 + cash / 40));
       g.audio.cash();
       this.completed++;
-      g.hud.center('JOB DONE', 2, 'good');
-      g.hud.toast(`${why} +${formatMoney(cash)}`, 5);
+      // rating: best possible pay for the pay-judged jobs, the clock for the others
+      const best = a.kind === 'taxi' ? a.reward * (a.mood === 'nervous' ? 1.5 : a.mood === 'rushed' ? 1.45 : 1.4) : a.reward;
+      const timeFrac = Math.max(0, a.deadline - this.t) / Math.max(1, a.deadline - (a.startT ?? this.t));
+      const stars = jobStars(a.kind, best > 0 ? cash / best : 1, timeFrac);
+      const rec = (g.profile.stats.jobStars ??= {});
+      const newBest = stars > (rec[a.kind] ?? 0);
+      rec[a.kind] = Math.max(rec[a.kind] ?? 0, stars);
+      this.lastStars = stars;
+      g.hud.center(`JOB DONE ${starText(stars)}`, 2.2, 'good');
+      g.hud.toast(`${why} +${formatMoney(cash)}${newBest && stars === 3 ? ' · Best rating for this job!' : ''}`, 5);
     } else {
       g.hud.center('JOB FAILED', 2);
       g.hud.toast(why, 4);

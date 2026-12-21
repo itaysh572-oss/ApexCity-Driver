@@ -2189,6 +2189,7 @@ export class Game implements DebugHost {
       tick();
       if (ev.active) fails.push('taxi fare not completed at the destination');
       else if (this.profile.cash - cashT <= a.reward) fails.push(`smooth taxi ride paid no tip (${this.profile.cash - cashT} for fare ${a.reward})`);
+      else if (ev.lastStars !== 3) fails.push(`a perfect taxi ride rated ${ev.lastStars} stars (${a.mood})`);
     }
     // valet: swap into the client's car at the pickup, deliver it, get our own car back
     const ownId = this.player.owned?.id ?? this.currentOwned().id;

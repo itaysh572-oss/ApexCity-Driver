@@ -19,9 +19,10 @@ export interface StreetLight {
 
 function mergeAll(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   const keepColor = parts.every((p) => p.attributes.color);
+  const keepUv = parts.every((p) => p.attributes.uv);
   const list = parts.map((p) => {
     const g = p.index ? p.toNonIndexed() : p;
-    for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && !(keepColor && k === 'color')) g.deleteAttribute(k);
+    for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && !(keepColor && k === 'color') && !(keepUv && k === 'uv')) g.deleteAttribute(k);
     return g;
   });
   return mergeGeometries(list)!;

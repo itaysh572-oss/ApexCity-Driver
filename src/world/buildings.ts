@@ -680,6 +680,27 @@ export function fillBlock(b: Block, bb: BuildingBuilder, extras: ExtraProp[]): v
   }
 
   const shopTile = TILE.shop;
+  if (b.kind === 'buildings' && (d === 'oldtown' || d === 'beach')) {
+    // street trees in the pavement, close to the kerb, every 16 m or so
+    const kerb = b.poly;
+    const bc = quadPoint(kerb, 0.5, 0.5);
+    for (let i = 0; i < 4; i++) {
+      const a = kerb[i]!;
+      const c2 = kerb[(i + 1) % 4]!;
+      const L = Math.hypot(c2.x - a.x, c2.z - a.z);
+      const ux = (c2.x - a.x) / L;
+      const uz = (c2.z - a.z) / L;
+      let nx = -uz;
+      let nz = ux;
+      if (nx * (bc.x - a.x) + nz * (bc.z - a.z) < 0) {
+        nx = -nx;
+        nz = -nz;
+      }
+      for (let t = 10 + rng.range(0, 4); t < L - 10; t += rng.range(14, 19)) {
+        extras.push({ kind: d === 'beach' && b.cz > 600 ? 'palm' : 'tree', x: a.x + ux * t + nx * 0.75, z: a.z + uz * t + nz * 0.75, y: SLAB, yaw: rng.range(0, 6.28), s: rng.range(0.7, 0.95) });
+      }
+    }
+  }
   if (d === 'downtown') {
     // street furniture along the kerb: planters with shrubs and litter bins
     const kerb = b.poly;

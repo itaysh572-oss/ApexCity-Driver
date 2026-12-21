@@ -487,7 +487,7 @@ export class BuildingBuilder {
   }
 
   /** Gable roof on top of a quad footprint at height y. */
-  gable(poly: { x: number; z: number }[], y: number, h: number, seed: number): void {
+  gable(poly: { x: number; z: number }[], y: number, h: number, seed: number, tile: number = TILE.terracotta): void {
     const P = poly;
     // ridge along the longer pair of edges
     const l01 = Math.hypot(P[1]!.x - P[0]!.x, P[1]!.z - P[0]!.z);
@@ -495,7 +495,7 @@ export class BuildingBuilder {
     const [a, b, c, d] = l01 >= l12 ? [P[0]!, P[1]!, P[2]!, P[3]!] : [P[1]!, P[2]!, P[3]!, P[0]!];
     const m1 = { x: (a.x + d.x) / 2, z: (a.z + d.z) / 2 };
     const m2 = { x: (b.x + c.x) / 2, z: (b.z + c.z) / 2 };
-    const t = [TILE.terracotta, (seed % 997) / 997, 0, 0.5];
+    const t = [tile, (seed % 997) / 997, 0, 0.5];
     const tri = (p: number[], q: number[], r: number[]) => {
       const base = this.pos.length / 3;
       const v1 = new THREE.Vector3(q[0]! - p[0]!, q[1]! - p[1]!, q[2]! - p[2]!);
@@ -598,7 +598,7 @@ function shrink(q: { x: number; z: number }[], m: number) {
 const AWNING_COLORS = [0xb5342c, 0x2f6b4f, 0x24527a, 0xd9a527, 0x7a3b6e, 0xe8e0d0, 0x3a3a3a];
 
 export interface ExtraProp {
-  kind: 'container' | 'tank' | 'chimney' | 'antenna' | 'ac' | 'tree' | 'palm' | 'crane' | 'helipad' | 'bench' | 'fountain' | 'awning' | 'watertower' | 'fence' | 'mailbox' | 'planter' | 'bin';
+  kind: 'container' | 'tank' | 'chimney' | 'antenna' | 'ac' | 'tree' | 'palm' | 'crane' | 'helipad' | 'bench' | 'fountain' | 'awning' | 'watertower' | 'fence' | 'mailbox' | 'planter' | 'bin' | 'rollerdoor';
   /** awning / fence: width along the wall (m) */
   w?: number;
   x: number;
@@ -847,7 +847,44 @@ export function fillBlock(b: Block, bb: BuildingBuilder, extras: ExtraProp[]): v
     lotsAlong(rng.int(1, 2), rng.int(1, 2), (lot) => {
       const fp = shrink(lot, rng.range(4, 9));
       const hgt = rng.range(8, 22);
-      bb.prism(fp, SLAB, SLAB + hgt, rng.pick([TILE.industrial, TILE.corrugated, TILE.concrete]), TILE.roof, rng.int(0, 1e6), 0.15, 5, 4.5);
+      const sd = rng.int(0, 1e6);
+      // a band of windows at the bottom, plain cladding above, a parapet on top
+      bb.prism(fp, SLAB, SLAB + 4.5, TILE.industrial, TILE.roof, sd, 0.2, 5, 4.5);
+      bb.prism(fp, SLAB + 4.5, SLAB + hgt, rng.pick([TILE.corrugated, TILE.concrete, TILE.industrial]), TILE.roof, sd + 1, 0.15, 5, 4.5, true, 1);
+      bb.ledge(fp, SLAB + 4.4, 0.25, 0.2, sd);
+      const roof = rng.next();
+      if (roof < 0.4 && hgt < 16) {
+        // sawtooth: a row of pitched roofs across the long side
+        const l01 = Math.hypot(fp[1]!.x - fp[0]!.x, fp[1]!.z - fp[0]!.z);
+        const l12 = Math.hypot(fp[2]!.x - fp[1]!.x, fp[2]!.z - fp[1]!.z);
+        const long = Math.max(l01, l12);
+        const n = Math.max(2, Math.min(6, Math.round(long / 9)));
+        for (let k = 0; k < n; k++) {
+          const strip = l01 >= l12 ? subQuad(fp, k / n, (k + 1) / n, 0, 1) : subQuad(fp, 0, 1, k / n, (k + 1) / n);
+          bb.gable(strip, SLAB + hgt, rng.range(1.8, 2.6), sd + k, TILE.corrugated);
+        }
+      } else {
+        bb.ledge(fp, SLAB + hgt, 0.8, 0.05, sd);
+        for (let k = 0; k < rng.int(2, 5); k++) {
+          const p = quadPoint(fp, rng.range(0.15, 0.85), rng.range(0.15, 0.85));
+          extras.push({ kind: 'ac', x: p.x, z: p.z, y: SLAB + hgt, yaw: 0, s: 1 });
+        }
+      }
+      // roller doors with yellow bumpers on the street side
+      const st = streetEdge(fp, b.cx, b.cz);
+      const doors = Math.max(1, Math.min(4, Math.floor(st.L / 12)));
+      const ux = (st.b.x - st.a.x) / st.L;
+      const uz = (st.b.z - st.a.z) / st.L;
+      for (let k = 0; k < doors; k++) {
+        const t = ((k + 0.5) / doors - 0.5) * st.L * 0.8;
+        extras.push({ kind: 'rollerdoor', x: st.mx + ux * t + st.nx * 0.03, z: st.mz + uz * t + st.nz * 0.03, y: SLAB, yaw: st.yaw, s: 1 });
+      }
+      if (rng.chance(0.5)) {
+        // a small two-storey office annex at one end
+        const annex = subQuad(fp, 0, 0.25, 0, 0.35);
+        bb.prism(grow(annex, 0.6), SLAB, SLAB + 7, TILE.office, TILE.roof, sd + 5, 0.4, 3.2, 3.5);
+        bb.ledge(grow(annex, 0.6), SLAB + 7, 0.4, 0.15, sd);
+      }
       const c = quadPoint(fp, 0.8, 0.8);
       if (rng.chance(0.35)) extras.push({ kind: 'chimney', x: c.x, z: c.z, y: SLAB + hgt, yaw: 0, s: rng.range(0.8, 1.6) });
       if (rng.chance(0.3)) {

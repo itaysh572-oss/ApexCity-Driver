@@ -263,6 +263,7 @@ export class Props {
     const mailMats: THREE.Matrix4[] = [];
     const planterMats: THREE.Matrix4[] = [];
     const binMats: THREE.Matrix4[] = [];
+    const doorMats: THREE.Matrix4[] = [];
     for (const ex of extras) {
       switch (ex.kind) {
         case 'container':
@@ -315,6 +316,9 @@ export class Props {
         case 'bin':
           binMats.push(mat(ex.x, ex.y, ex.z, ex.yaw));
           break;
+        case 'rollerdoor':
+          doorMats.push(mat(ex.x, ex.y, ex.z, ex.yaw));
+          break;
       }
     }
     const containerGeo = new THREE.BoxGeometry(2.44, 2.59, 12.2);
@@ -366,6 +370,17 @@ export class Props {
     this.group.add(makeInstanced(shrub, new THREE.MeshStandardMaterial({ color: 0x4f7a3a, roughness: 0.85, flatShading: true, vertexColors: true }), planterMats));
     const bin = mergeAll([new THREE.CylinderGeometry(0.28, 0.25, 0.85, 10).translate(0, 0.43, 0), new THREE.CylinderGeometry(0.31, 0.31, 0.06, 10).translate(0, 0.88, 0)]);
     this.group.add(makeInstanced(bin, new THREE.MeshStandardMaterial({ color: 0x2f3a33, roughness: 0.6, metalness: 0.4 }), binMats));
+    // Loading-bay roller door: ribbed shutter in a frame, a yellow bumper either side
+    const shutterGeo = new THREE.BoxGeometry(4.2, 4.0, 0.12).translate(0, 2.0, 0.06);
+    this.group.add(makeInstanced(shutterGeo, new THREE.MeshStandardMaterial({ color: 0x9aa3a8, roughness: 0.55, metalness: 0.5, map: shutterTexture() }), doorMats));
+    const frame = mergeAll([
+      new THREE.BoxGeometry(0.25, 4.3, 0.2).translate(-2.22, 2.15, 0.1),
+      new THREE.BoxGeometry(0.25, 4.3, 0.2).translate(2.22, 2.15, 0.1),
+      new THREE.BoxGeometry(4.7, 0.3, 0.2).translate(0, 4.15, 0.1),
+    ]);
+    this.group.add(makeInstanced(frame, new THREE.MeshStandardMaterial({ color: 0x3a3d40, roughness: 0.7 }), doorMats));
+    const bumpers = mergeAll([new THREE.BoxGeometry(0.35, 1.0, 0.35).translate(-2.6, 0.5, 0.25), new THREE.BoxGeometry(0.35, 1.0, 0.35).translate(2.6, 0.5, 0.25)]);
+    this.group.add(makeInstanced(bumpers, new THREE.MeshStandardMaterial({ color: 0xe0b020, roughness: 0.6 }), doorMats));
     const mailbox = mergeAll([new THREE.BoxGeometry(0.08, 1.0, 0.08).translate(0, 0.5, 0), new THREE.BoxGeometry(0.28, 0.26, 0.5).translate(0, 1.1, 0)]);
     this.group.add(makeInstanced(mailbox, new THREE.MeshStandardMaterial({ color: 0x2b4b7a, roughness: 0.5, metalness: 0.3 }), mailMats));
   }
@@ -413,6 +428,25 @@ function shadeY(g: THREE.BufferGeometry, lo: number, hi: number): THREE.BufferGe
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   g.computeVertexNormals();
   return g;
+}
+
+/** Horizontal slats of a roller shutter. */
+function shutterTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 8;
+  c.height = 64;
+  const g = c.getContext('2d')!;
+  for (let y = 0; y < 64; y += 4) {
+    g.fillStyle = '#f2f2f2';
+    g.fillRect(0, y, 8, 3);
+    g.fillStyle = '#8a8a8a';
+    g.fillRect(0, y + 3, 8, 1);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(1, 3);
+  return t;
 }
 
 /** Canvas stripes for awnings (white and light grey, tinted per instance). */

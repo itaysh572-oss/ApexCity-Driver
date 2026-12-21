@@ -74,3 +74,4 @@ Times are Israel time (UTC+2), taken from the git commit times.
 - 2026-12-21 08:25 Kerb stones: every block's sidewalk now has a lighter 35 cm kerb band along its edge, so the step from road to pavement reads at a distance.
 - 2026-12-21 08:28 Night: a little more moonlight and a bluer, brighter sky fill, so houses and trees keep their outline against the sky instead of going black.
 - 2026-12-21 08:31 Downtown sidewalks: concrete planters with shrubs and litter bins every 13 m along the kerb.
+- 2026-12-21 08:37 Industrial: factories get a band of windows at ground level under plain cladding, a ledge, a sawtooth roof (a row of corrugated pitched roofs) or a parapet with rooftop units, roller doors with a frame and yellow bumpers on the street side, and sometimes a small two-storey office at one end.

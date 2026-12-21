@@ -1237,9 +1237,9 @@ export class Game implements DebugHost {
       weather: this.env.weather,
     };
   }
-  teleport(x: number, z: number): void {
+  teleport(x: number, z: number, exact = false, yaw = 0): void {
     if (!this.city) return;
-    const r = nearestRoadPoint(this.city.data.nodes, this.city.data.edges, x, z);
+    const r = exact ? { x, z, y: this.city.terrain.heightAt(x, z), yaw } : nearestRoadPoint(this.city.data.nodes, this.city.data.edges, x, z);
     this.player.vehicle.reset(new THREE.Vector3(r.x, r.y + 0.8, r.z), r.yaw);
     this.rig.snap();
     if (this.traffic) {
@@ -1739,7 +1739,26 @@ export class Game implements DebugHost {
     this.autopilot = backup;
     fr.slowMo = 1;
     if (!this.profile.stuntJumps.includes(r.id)) fails.push('stunt jump not registered');
-    this.lastExtrasInfo = `tokens ${this.profile.tokens.length}, cams ${fr.cams.length}, jumps ${this.profile.stuntJumps.length}/${fr.ramps.length}`;
+    // car meet: park at night at the harbor meetup
+    const meet = this.city!.data.pois.find((q) => q.kind === 'meetup');
+    if (meet) {
+      const hour = this.env.hour;
+      const cash = this.profile.cash;
+      this.setHour(23);
+      v.damage = 0;
+      if (this.player.owned) this.player.owned.damage = 0;
+      this.teleport(meet.x, meet.z, true, meet.yaw);
+      this.autopilot = () => ({ throttle: 0, brake: 1, steer: 0, handbrake: true, boost: false });
+      for (let i = 0; i < 70 && !fr.lastRating; i++) {
+        this.simulate(0.1);
+        fr.update(0.1);
+      }
+      this.autopilot = backup;
+      if (!fr.lastRating) fails.push('car meet did not rate the parked car');
+      else if (this.profile.cash <= cash) fails.push('car meet paid nothing');
+      this.setHour(hour);
+    }
+    this.lastExtrasInfo = `meet ${fr.lastRating?.score ?? '-'}/100, tokens ${this.profile.tokens.length}, cams ${fr.cams.length}, jumps ${this.profile.stuntJumps.length}/${fr.ramps.length}`;
     this.profile.tokens = [];
     this.profile.stuntJumps = [];
     return fails;

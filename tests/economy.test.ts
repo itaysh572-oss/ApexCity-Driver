@@ -113,3 +113,15 @@ describe('impound', () => {
     expect(p.cash).toBe(5000 - BALANCE.impoundFee);
   });
 });
+
+import { rateBuild } from '../src/gameplay/freeRoam';
+describe('car meet rating', () => {
+  test('a tuned, customised, clean car scores higher than a stock wreck', () => {
+    const stock = rateBuild({ upgrades: {}, finish: 'metallic', underglow: null, rimDark: false, plate: 'APX 123', damage: 60 }, 260);
+    const built = rateBuild({ upgrades: { engine: 3, turbo: 2, tires: 2, suspension: 2 }, finish: 'pearl', underglow: '#ff00ff', rimDark: true, plate: 'APEX1', damage: 0, spoiler: 'wing' }, 620);
+    expect(built.score).toBeGreaterThan(stock.score + 40);
+    expect(built.score).toBeLessThanOrEqual(100);
+    expect(stock.score).toBeGreaterThanOrEqual(0);
+    expect(stock.notes.join(' ')).toContain('wash');
+  });
+});

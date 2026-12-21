@@ -5,6 +5,7 @@ import { BALANCE } from '../data/balance';
 import { Rng } from '../core/rng';
 import { formatMoney } from '../core/math';
 import { RIVALS } from '../data/rivals';
+import { computePI } from '../vehicles/upgrades';
 
 /**
  * Free-roam extras: near-miss combos, 30 hidden Apex Tokens, speed cameras with a rival
@@ -48,6 +49,10 @@ export class FreeRoam {
   // stunt jump
   private jump: { ramp: Ramp; start: THREE.Vector3; air: number; done: boolean; t: number } | null = null;
   slowMo = 1;
+  // car meets
+  private meetT = 0;
+  private meetDone = new Map<string, number>(); // poi id -> game time of last rating
+  lastRating: { score: number; notes: string[] } | null = null;
 
   constructor(private game: Game) {
     this.camFlash = new THREE.PointLight(0xffffff, 0, 40, 2);
@@ -214,6 +219,7 @@ export class FreeRoam {
       return;
     }
     const v = g.player.vehicle;
+    this.updateMeet(dt);
     // speed cameras
     this.camFlashT -= dt;
     this.camFlash.intensity = this.camFlashT > 0 ? 400 : 0;
@@ -296,6 +302,40 @@ export class FreeRoam {
     }
   }
 
+  /** Park at a meetup spot (night) and the crowd gathers to rate your build. */
+  private updateMeet(dt: number): void {
+    const g = this.game;
+    const v = g.player.vehicle;
+    const p = g.playerFocus();
+    const meet = g.city!.data.pois.find((q) => (q.kind === 'meetup' || q.kind === 'viewpoint') && Math.hypot(q.x - p.x, q.z - p.z) < 30);
+    const owned = g.player.owned;
+    if (!meet || !owned || Math.abs(v.speed) > 1 || !g.isNight() || (g.police?.stars ?? 0) > 0) {
+      this.meetT = 0;
+      return;
+    }
+    const last = this.meetDone.get(meet.id) ?? -1e9;
+    if (this.t - last < 240) return;
+    this.meetT += dt;
+    if (this.meetT > 0.1 && this.meetT - dt <= 0.1) {
+      g.peds?.crowd(p.x, p.z, 12, 9);
+      g.hud.toast(`People wander over to look at your car...`, 3);
+    }
+    if (this.meetT > 4) {
+      this.meetT = 0;
+      this.meetDone.set(meet.id, this.t);
+      const r = rateBuild(owned, computePI(v.spec));
+      this.lastRating = r;
+      const rep = Math.round(r.score * 1.5);
+      const cash = Math.round(r.score * 6);
+      g.profile.repXp += rep;
+      g.profile.cash += cash;
+      g.hud.center(`CAR MEET: ${r.score}/100`, 3, r.score >= 60 ? 'good' : '');
+      g.hud.toast(`${r.notes.slice(0, 2).join(' ')}<br>+${rep} REP · +${formatMoney(cash)}`, 6);
+      g.audio.cash();
+      g.save();
+    }
+  }
+
   /** A crash ends the combo without paying. */
   crash(): void {
     if (this.combo > 0) {
@@ -317,4 +357,32 @@ export class FreeRoam {
     this.comboCash = 0;
     this.game.hud.setCombo('');
   }
+}
+
+/** Car meet rating out of 100 for a build. Pure, so it can be tested. */
+export function rateBuild(o: { upgrades: Record<string, number | undefined>; finish: string; underglow: string | null; rimDark: boolean; plate: string; damage: number; spoiler?: string }, pi: number): { score: number; notes: string[] } {
+  const notes: string[] = [];
+  let s = 10 + Math.min(35, Math.max(0, (pi - 150) / 15));
+  const ups = Object.values(o.upgrades).reduce<number>((a, b) => a + (b ?? 0), 0);
+  s += Math.min(25, ups * 2.5);
+  if (ups >= 6) notes.push('"That thing is built, not bought."');
+  if (o.finish !== 'metallic') {
+    s += 8;
+    notes.push(`"${o.finish[0]!.toUpperCase() + o.finish.slice(1)} paint? Clean."`);
+  }
+  if (o.underglow) {
+    s += 7;
+    notes.push('"The underglow, though!"');
+  }
+  if (o.rimDark) s += 4;
+  if (o.spoiler && o.spoiler !== 'none') s += 5;
+  if (!/^APX \d{3}$/.test(o.plate)) {
+    s += 4;
+    notes.push(`"Plate says ${o.plate}. Respect."`);
+  }
+  s -= o.damage * 0.25;
+  if (o.damage > 30) notes.push('"Bro, wash it. And fix it."');
+  if (pi > 700) notes.push('"Is that even street legal?"');
+  if (notes.length === 0) notes.push('"Nice ride."');
+  return { score: Math.max(0, Math.min(100, Math.round(s))), notes };
 }

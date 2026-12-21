@@ -21,3 +21,4 @@
 - 2026-12-21 06:20 Tyre smoke (pooled soft particles, less in the rain) and skid marks (2400-segment ring buffer) from wheel slip, for the player, racers and police. Unit test for slip intensity.
 - 2026-12-21 06:45 Visible damage on the player's car (own paint copy goes dull and dirty with damage, black engine smoke above 60%) and sparks on hard impacts. Generic ParticlePool for effects.
 - 2026-12-21 07:05 Photo mode (pause menu): frozen world, free orbit camera, 5 filters (vivid, vintage, black and white, noir), Space saves a PNG.
+- 2026-12-21 07:35 Car meets: park at night at a meetup or viewpoint, a crowd gathers and rates the build out of 100 (PI, upgrades, paint, underglow, plate, damage) for REP and cash, 4 min cooldown per spot. Unit test for the rating, e2e checks a meet. teleport() can place the car exactly.

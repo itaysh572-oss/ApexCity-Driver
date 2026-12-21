@@ -84,6 +84,21 @@ export class Input {
     target.addEventListener('blur', () => this.down.clear());
   }
 
+  /** Touch steering / on-foot stick: -1..1 on each axis, or null when no finger is down. */
+  touchStick: { x: number; y: number } | null = null;
+
+  /** On-screen buttons press virtual keys, so every binding and edge trigger works unchanged. */
+  virtualDown(code: string): void {
+    if (!this.down.has(code)) {
+      for (const a of Object.keys(this.bindings) as Action[]) if (this.bindings[a].includes(code)) this.pressedThisFrame.add(a);
+      for (const l of this.listeners) l(code);
+    }
+    this.down.add(code);
+  }
+  virtualUp(code: string): void {
+    this.down.delete(code);
+  }
+
   onAnyKey(cb: (code: string) => void): () => void {
     this.listeners.push(cb);
     return () => (this.listeners = this.listeners.filter((l) => l !== cb));
@@ -142,6 +157,11 @@ export class Input {
     let moveX = steer;
     let moveY = throttle - brake;
     let lookBack = this.isDown('lookBack');
+    if (this.touchStick && this.enabled) {
+      steer = Math.abs(this.touchStick.x) > 0.04 ? this.touchStick.x : steer;
+      moveX = this.touchStick.x;
+      moveY = this.touchStick.y;
+    }
     const gp = this.gamepad();
     if (gp && this.enabled) {
       const ax = gp.axes[0] ?? 0;

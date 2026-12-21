@@ -83,7 +83,7 @@ export class Tutorial {
     }
     // police and races own the objective line while they run
     const busy = !!g.race || (g.police?.stars ?? 0) > 0;
-    if (!busy) g.hud.setObjective(step.text);
+    if (!busy) g.hud.setObjective(document.body.classList.contains('touch') ? touchText(step.text) : step.text);
     else if (g.race) g.hud.setObjective('');
     if (step.done(g)) {
       tut.step++;
@@ -96,4 +96,11 @@ export class Tutorial {
       g.save();
     }
   }
+}
+
+/** The same hint for the on-screen controls. */
+export function touchText(html: string): string {
+  return html
+    .replace('Hold <kbd class="key">W</kbd> to drive, <kbd class="key">A</kbd>/<kbd class="key">D</kbd> to steer, <kbd class="key">S</kbd> to brake', 'Hold GAS to drive, drag on the left side to steer, BRAKE to slow down')
+    .replace(/<kbd class="key">Tab<\/kbd>/g, 'the ✉ button');
 }

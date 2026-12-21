@@ -22,6 +22,7 @@ import { Breakables } from './gameplay/breakables';
 import { Billboards } from './gameplay/billboards';
 import { Events } from './gameplay/events';
 import { ghostStore } from './gameplay/ghost';
+import { TouchControls, touchWanted } from './ui/touch';
 import { ApexController } from './gameplay/apexController';
 import { RIVALS } from './data/rivals';
 import { PoliceSystem } from './ai/police';
@@ -107,6 +108,7 @@ export class Game implements DebugHost {
   breakables: Breakables | null = null;
   billboards: Billboards | null = null;
   events: Events | null = null;
+  touch: TouchControls | null = null;
   tireFx: TireFx | null = null;
   private engineSmoke: ParticlePool | null = null;
   private sparks: ParticlePool | null = null;
@@ -250,7 +252,12 @@ export class Game implements DebugHost {
     this.screens.onOpenChange = (open) => {
       this.paused = open && (!this.race || this.screens.forcePause) && !this.screens.live;
       this.input.enabled = !open;
+      this.touch?.setVisible(!open && !this.menuMode);
     };
+    if (touchWanted(this.params)) {
+      this.touch = new TouchControls(this.container, this.input);
+      this.touch.setVisible(!this.menuMode);
+    }
     this.tutorial = new Tutorial(this);
     this.setFpsVisible(this.profile.settings.showFps);
     this.extraVehicles.push(() => this.race?.vehicles() ?? []);
@@ -1917,6 +1924,45 @@ export class Game implements DebugHost {
   }
   lastEventsInfo = '';
 
+  /** e2e: the on-screen controls drive the car (GAS button, then the steering pad). */
+  testTouch(): string[] {
+    const fails: string[] = [];
+    this.calmPolice();
+    const made = !this.touch;
+    const tc = this.touch ?? new TouchControls(this.container, this.input);
+    tc.setVisible(true);
+    const backup = this.autopilot;
+    this.autopilot = null;
+    const enabled = this.input.enabled;
+    this.input.enabled = true;
+    const v = this.player.vehicle;
+    this.teleport(-560, -230);
+    this.traffic?.clear();
+    this.simulate(0.5);
+    const gas = tc.root.querySelector<HTMLButtonElement>('.t-gas')!;
+    gas.dispatchEvent(new MouseEvent('mousedown'));
+    this.simulate(3);
+    const kmh = v.kmh;
+    if (kmh < 20) fails.push(`GAS button did not drive the car (${kmh.toFixed(0)} km/h)`);
+    const f0 = new THREE.Vector3(0, 0, 1).applyQuaternion(v.currQuat);
+    this.input.touchStick = { x: 1, y: 0 };
+    this.simulate(0.8);
+    this.input.touchStick = null;
+    gas.dispatchEvent(new MouseEvent('mouseup'));
+    const f1 = new THREE.Vector3(0, 0, 1).applyQuaternion(v.currQuat);
+    const turned = Math.abs(Math.atan2(f0.x * f1.z - f0.z * f1.x, f0.x * f1.x + f0.z * f1.z));
+    if (turned < 0.15) fails.push(`steering pad did not turn the car (${turned.toFixed(2)} rad)`);
+    this.lastTouchInfo = `${kmh.toFixed(0)} km/h after 3 s of GAS, turned ${((turned * 180) / Math.PI).toFixed(0)} deg`;
+    this.input.enabled = enabled;
+    this.autopilot = backup;
+    if (made) {
+      tc.root.remove();
+      document.body.classList.remove('touch');
+    }
+    return fails;
+  }
+  lastTouchInfo = '';
+
   /** e2e: challenge a traffic car to a street race and check that the opponent races. */
   testStreet(): string[] {
     this.calmPolice();
@@ -2003,7 +2049,7 @@ export class Game implements DebugHost {
   testInfo(): Record<string, unknown> {
     const failures = [...this.testFailures];
     if (this.maxSpeedSeen < 50) failures.push('player car never exceeded 50 km/h (max ' + this.maxSpeedSeen.toFixed(0) + ')');
-    return { maxKmh: Math.round(this.maxSpeedSeen), failures, drawCalls: this.renderer.info.render.calls, tris: this.renderer.info.render.triangles, race: this.lastRaceInfo, police: this.lastPoliceInfo, extras: this.lastExtrasInfo, events: this.lastEventsInfo, trial: this.lastTrialInfo, street: this.lastStreetInfo, audio: this.audio.ctx ? this.audio.ctx.state + ' radio ' + (this.audio.radio?.def?.name ?? 'off') : 'none', traffic: this.traffic?.stats, peds: this.peds?.peds.length, pedHits: this.peds?.stats.hits };
+    return { maxKmh: Math.round(this.maxSpeedSeen), failures, drawCalls: this.renderer.info.render.calls, tris: this.renderer.info.render.triangles, race: this.lastRaceInfo, police: this.lastPoliceInfo, extras: this.lastExtrasInfo, events: this.lastEventsInfo, trial: this.lastTrialInfo, touch: this.lastTouchInfo, street: this.lastStreetInfo, audio: this.audio.ctx ? this.audio.ctx.state + ' radio ' + (this.audio.radio?.def?.name ?? 'off') : 'none', traffic: this.traffic?.stats, peds: this.peds?.peds.length, pedHits: this.peds?.stats.hits };
   }
   shotList(): string[] {
     return this.city ? ['street-day', 'downtown-day', 'downtown-night', 'harbor', 'canyon', 'beach-rain', 'hud', 'race-start', 'dealer', 'tuning', 'phone', 'rival', 'police', 'map', 'settings', 'menu', 'stunt'] : ['test-track'];

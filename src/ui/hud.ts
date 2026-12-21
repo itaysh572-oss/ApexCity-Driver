@@ -89,7 +89,7 @@ export class Hud {
   }
 
   setObjective(text: string): void {
-    this.objectiveEl.textContent = text;
+    this.objectiveEl.innerHTML = text;
     this.objectiveEl.style.display = text ? 'block' : 'none';
   }
 

@@ -38,6 +38,8 @@ Built with TypeScript, Three.js and Rapier physics. Everything (cars, city, soun
 | Pause | Esc | Start |
 | Debug menu | F3 or ` | - |
 
+On phones and tablets on-screen controls appear by themselves (force them with `?touch=1`): drag on the left half to steer, GAS / BRAKE / DRIFT / NITRO on the right, and a top row for get in/out, action, camera, horn, phone, map and pause.
+
 ## Scripts
 - `npm run dev` development server
 - `npm run build` typecheck + production build

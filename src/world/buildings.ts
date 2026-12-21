@@ -612,7 +612,9 @@ export interface ExtraProp {
 /** Fill one city block with buildings according to its district style. */
 export function fillBlock(b: Block, bb: BuildingBuilder, extras: ExtraProp[]): void {
   const rng = new Rng(b.seed);
-  const q = b.poly;
+  // Building blocks keep a strip of pavement free inside the slab edge: pedestrians walk
+  // their loop about 1.6 m from the kerb, and shop awnings and balconies hang over it.
+  const q = b.kind === 'buildings' ? shrink(b.poly, 3.6) : b.poly;
   const SLAB = 0.15;
   const d: DistrictId = b.district;
   const lotsAlong = (n: number, m: number, fn: (lot: { x: number; z: number }[], i: number, j: number) => void) => {
@@ -655,13 +657,14 @@ export function fillBlock(b: Block, bb: BuildingBuilder, extras: ExtraProp[]): v
   const shopTile = TILE.shop;
   if (d === 'downtown') {
     // street furniture along the kerb: planters with shrubs and litter bins
+    const kerb = b.poly;
     for (let i = 0; i < 4; i++) {
-      const a = q[i]!;
-      const c2 = q[(i + 1) % 4]!;
+      const a = kerb[i]!;
+      const c2 = kerb[(i + 1) % 4]!;
       const L = Math.hypot(c2.x - a.x, c2.z - a.z);
       const ux = (c2.x - a.x) / L;
       const uz = (c2.z - a.z) / L;
-      const bc = quadPoint(q, 0.5, 0.5);
+      const bc = quadPoint(kerb, 0.5, 0.5);
       let nx = -uz;
       let nz = ux;
       if (nx * (bc.x - a.x) + nz * (bc.z - a.z) < 0) {

@@ -88,11 +88,12 @@ export class PedestrianSystem {
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 });
     const geos = [
       new THREE.SphereGeometry(0.13, 8, 6).translate(0, 0.13, 0), // head (pivot at neck)
-      new THREE.BoxGeometry(0.38, 0.55, 0.22).translate(0, -0.275, 0), // torso (pivot at shoulders)
-      new THREE.BoxGeometry(0.1, 0.6, 0.11).translate(0, -0.3, 0), // arm (pivot at shoulder)
-      new THREE.BoxGeometry(0.1, 0.6, 0.11).translate(0, -0.3, 0),
-      new THREE.BoxGeometry(0.14, 0.82, 0.15).translate(0, -0.41, 0), // leg (pivot at hip)
-      new THREE.BoxGeometry(0.14, 0.82, 0.15).translate(0, -0.41, 0),
+      // rounded limbs and torso (capsules) instead of boxes: the same sizes, softer silhouettes
+      new THREE.CapsuleGeometry(0.18, 0.24, 3, 10).scale(1, 1, 0.62).translate(0, -0.29, 0), // torso (pivot at shoulders)
+      new THREE.CapsuleGeometry(0.058, 0.49, 2, 6).translate(0, -0.3, 0), // arm (pivot at shoulder)
+      new THREE.CapsuleGeometry(0.058, 0.49, 2, 6).translate(0, -0.3, 0),
+      new THREE.CapsuleGeometry(0.082, 0.66, 2, 6).translate(0, -0.41, 0), // leg (pivot at hip)
+      new THREE.CapsuleGeometry(0.082, 0.66, 2, 6).translate(0, -0.41, 0),
       new THREE.CylinderGeometry(0.15, 0.15, 0.1, 10).translate(0, 0.3, 0), // hat
       new THREE.BoxGeometry(0.28, 0.3, 0.12).translate(0, -0.35, -0.17), // backpack
     ];

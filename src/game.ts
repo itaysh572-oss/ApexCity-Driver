@@ -263,6 +263,7 @@ export class Game implements DebugHost {
       this.paused = open && (!this.race || this.screens.forcePause) && !this.screens.live;
       this.input.enabled = !open;
       this.touch?.setVisible(!open && !this.menuMode);
+      if (open) this.hud.hideToast(); // an old driving notice should not sit behind a menu
     };
     this.applyTouch();
     this.tutorial = new Tutorial(this);

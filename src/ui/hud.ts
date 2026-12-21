@@ -154,6 +154,11 @@ export class Hud {
     this.toastTimer = seconds;
   }
 
+  hideToast(): void {
+    this.toastEl.classList.remove('show');
+    this.toastTimer = 0;
+  }
+
   center(text: string, seconds = 1.5, cls = ''): void {
     this.centerEl.className = 'hud-center show ' + cls;
     this.centerEl.innerHTML = text;

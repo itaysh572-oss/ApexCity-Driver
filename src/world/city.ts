@@ -170,7 +170,11 @@ export class City {
   }
 }
 
-function pushSlab(sl: { pos: number[]; col: number[]; uv: number[]; idx: number[] }, poly: { x: number; z: number }[], h: number, color: number[]): void {
+const _slabCol = new THREE.Color();
+function pushSlab(sl: { pos: number[]; col: number[]; uv: number[]; idx: number[] }, poly: { x: number; z: number }[], h: number, srgb: number[]): void {
+  // authored colours are sRGB; vertex colours are linear
+  _slabCol.setRGB(srgb[0]!, srgb[1]!, srgb[2]!, THREE.SRGBColorSpace);
+  const color = [_slabCol.r, _slabCol.g, _slabCol.b];
   // top
   let base = sl.pos.length / 3;
   let area = 0;
@@ -192,7 +196,7 @@ function pushSlab(sl: { pos: number[]; col: number[]; uv: number[]; idx: number[
     const b = P[(i + 1) % P.length]!;
     base = sl.pos.length / 3;
     sl.pos.push(a.x, 0, a.z, b.x, 0, b.z, b.x, h, b.z, a.x, h, a.z);
-    for (let k = 0; k < 4; k++) sl.col.push(0.7, 0.7, 0.68);
+    for (let k = 0; k < 4; k++) sl.col.push(0.45, 0.45, 0.43);
     sl.uv.push(0, 0, 1, 0, 1, 0.05, 0, 0.05);
     sl.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
   }
@@ -202,7 +206,7 @@ function sidewalkTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = c.height = 256;
   const g = c.getContext('2d')!;
-  g.fillStyle = '#d0cdc6';
+  g.fillStyle = '#aeaaa2';
   g.fillRect(0, 0, 256, 256);
   const img = g.getImageData(0, 0, 256, 256);
   for (let i = 0; i < img.data.length; i += 4) {

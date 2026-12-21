@@ -2095,7 +2095,28 @@ export class Game implements DebugHost {
       tick();
       if (ev.active) fails.push('hot car not delivered to the chop shop');
     }
-    if (ev.completed - done0 !== 3) fails.push(`expected 3 completed jobs, got ${ev.completed - done0}`);
+    // taxi fare: stop beside the passenger, then drive them across town
+    if (!ev.makeOffer('taxi')) fails.push('no taxi offer');
+    else {
+      ev.accept();
+      const a = ev.active!;
+      if (!a.passenger) fails.push('no passenger waiting');
+      this.teleport(a.target.x + 3, a.target.z, true, 0);
+      this.player.vehicle.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      this.player.vehicle.postStep(0);
+      tick();
+      if (a.phase !== 'ride') fails.push('passenger did not get in');
+      else if (a.passenger) fails.push('passenger still on the kerb');
+      const cashT = this.profile.cash;
+      this.teleport(a.target.x, a.target.z, true, 0);
+      this.player.vehicle.damage = Math.min(this.player.vehicle.damage, a.damage0);
+      this.player.vehicle.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      this.player.vehicle.postStep(0);
+      tick();
+      if (ev.active) fails.push('taxi fare not completed at the destination');
+      else if (this.profile.cash - cashT <= a.reward) fails.push(`smooth taxi ride paid no tip (${this.profile.cash - cashT} for fare ${a.reward})`);
+    }
+    if (ev.completed - done0 !== 4) fails.push(`expected 4 completed jobs, got ${ev.completed - done0}`);
     if (this.profile.cash <= cash0) fails.push('jobs paid nothing');
     // timeout
     if (ev.makeOffer('courier')) {
@@ -2104,7 +2125,7 @@ export class Game implements DebugHost {
       tick();
       if (ev.active || !ev.lastResult.endsWith('fail')) fails.push('courier did not fail on timeout');
     }
-    this.lastEventsInfo = `jobs ${ev.completed - done0}/3, last ${ev.lastResult}, cash +${this.profile.cash - cash0}`;
+    this.lastEventsInfo = `jobs ${ev.completed - done0}/4, last ${ev.lastResult}, cash +${this.profile.cash - cash0}`;
     this.calmPolice();
     return fails;
   }

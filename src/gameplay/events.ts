@@ -6,15 +6,17 @@ import { CARS, type CarDef } from '../data/cars';
 import { densify, nearestNode, randomRoute, rightLane, routePoints } from '../ai/pathfinding';
 import { pushMessage } from './apex';
 import { repInfo } from './state';
+import type { Ped } from '../ai/pedestrians';
 
 /**
  * Dynamic free-roam events. Every couple of minutes of free driving, someone texts a job:
  * - courier: get a package across town before the clock runs out; dents cost you
  * - hot car: a rare car is parked somewhere for a few minutes; steal it and bring it to the chop shop
  * - checkpoint rush: a string of rings along the streets ahead, against the clock
+ * - taxi fare: pick someone up nearby and drive them across town; a smooth ride earns a tip
  * The player accepts with E (or ignores it, and the offer expires).
  */
-export type EventKind = 'courier' | 'hotcar' | 'rush';
+export type EventKind = 'courier' | 'hotcar' | 'rush' | 'taxi';
 
 export interface Offer {
   kind: EventKind;
@@ -38,6 +40,19 @@ export function courierPay(dist: number, damageTaken: number): number {
 export function rushTime(len: number): number {
   return Math.round(12 + len / 19);
 }
+/** Taxi fare over a straight-line distance (m). */
+export function taxiFare(dist: number): number {
+  return Math.round((350 + dist * 1.1) / 10) * 10;
+}
+/** Tip: up to 40% of the fare for a smooth ride; every scare (crash, flight, flat-out speeding) and every point of damage cuts it. */
+export function taxiTip(fare: number, damageTaken: number, scares: number): number {
+  const t = fare * 0.4 * Math.max(0, 1 - damageTaken * 0.03) - scares * fare * 0.12;
+  return Math.max(0, Math.round(t / 10) * 10);
+}
+/** Time allowed for a fare: generous, a passenger is not a race. */
+export function taxiTime(dist: number): number {
+  return Math.round(40 + (dist * 1.5) / 14);
+}
 export function hotCarBonus(price: number): number {
   return Math.round((price * 0.06) / 50) * 50;
 }
@@ -52,11 +67,22 @@ interface Active {
   ring?: number;
   spotId?: number;
   car?: CarDef;
-  phase?: 'steal' | 'deliver';
+  phase?: 'steal' | 'deliver' | 'pickup' | 'ride';
   label: string;
+  dest?: THREE.Vector3;
+  scares?: number;
+  scareCd?: number;
+  fastT?: number;
+  passenger?: Ped | null;
+  lastDamage?: number;
+  airT?: number;
 }
 
 const COURIER_FROM = ['Mira (Harbor Deli)', 'Old Kenji', 'Tess at the print shop', 'Pockets Pell'];
+const TAXI_FROM = ['Dispatch (Gold Line Cabs)', 'Dispatch (Night Owl Rides)'];
+const TAXI_RIDERS = ['a nurse going home', 'two tourists with a map', 'a chef running late', 'a nervous groom', 'a guy with a cello', 'a student with a lot of luggage'];
+const TAXI_SCARED = ['Whoa! Easy!', 'I want to get there alive!', 'Is this a taxi or a rocket?', 'My coffee!', 'Please, slower!'];
+
 const COURIER_GOODS = ['a box of cold cuts', 'a sealed envelope', 'a crate of vinyl', 'a cake. A big one', 'spare parts for a race car'];
 
 export class Events {
@@ -89,7 +115,7 @@ export class Events {
   update(dt: number): void {
     const g = this.game;
     this.t += dt;
-    if (this.active) return this.updateActive();
+    if (this.active) return this.updateActive(dt);
     if (this.offer) {
       if (this.t > this.offer.expires || g.race) {
         this.offer = null;
@@ -102,7 +128,7 @@ export class Events {
 
   makeOffer(kind?: EventKind): Offer | null {
     const g = this.game;
-    const k: EventKind = kind ?? (['courier', 'hotcar', 'rush'] as const)[this.rng.int(0, 2)]!;
+    const k: EventKind = kind ?? (['courier', 'hotcar', 'rush', 'taxi'] as const)[this.rng.int(0, 3)]!;
     const p = g.playerFocus();
     let o: Offer;
     if (k === 'courier') {
@@ -121,6 +147,14 @@ export class Events {
       spot.color = car.colors[0]!;
       o = { kind: k, from: 'Rook', title: 'Hot car', text: `Someone left a ${car.brand} ${car.model} parked across town. It's yours for four minutes if you can get it to the chop shop.`, reward: hotCarBonus(car.price), expires: this.t + 25 };
       this.pending = { target: new THREE.Vector3(spot.x, 0, spot.z), spotId: spot.id, car };
+    } else if (k === 'taxi') {
+      const pick = this.pickNode(p, 90, 320);
+      if (!pick) return null;
+      const dest = this.pickPoint(pick, 600, 1400);
+      if (!dest) return null;
+      const d = Math.hypot(dest.x - pick.x, dest.z - pick.z);
+      o = { kind: k, from: this.rng.pick(TAXI_FROM), title: 'Taxi fare', text: `Pickup close to you: ${this.rng.pick(TAXI_RIDERS)}. Smooth ride, big tip.`, reward: taxiFare(d), expires: this.t + 25 };
+      this.pending = { target: pick, dest };
     } else {
       const city = g.city!.data;
       const start = nearestNode(city, p.x, p.z);
@@ -147,7 +181,7 @@ export class Events {
     g.audio.message();
     return o;
   }
-  private pending: { target: THREE.Vector3; spotId?: number; car?: CarDef; rings?: THREE.Vector3[]; len?: number } | null = null;
+  private pending: { target: THREE.Vector3; dest?: THREE.Vector3; spotId?: number; car?: CarDef; rings?: THREE.Vector3[]; len?: number } | null = null;
 
   /** E with an offer on the table. */
   accept(): void {
@@ -162,6 +196,13 @@ export class Events {
       this.active = { kind: 'courier', deadline: this.t + courierTime(d), target: pd.target, reward: o.reward, damage0: g.player.vehicle.damage, label: 'Deliver the package' };
     } else if (o.kind === 'hotcar') {
       this.active = { kind: 'hotcar', deadline: this.t + 240, target: pd.target, reward: o.reward, damage0: 0, spotId: pd.spotId, car: pd.car, phase: 'steal', label: `Steal the ${pd.car!.model}` };
+    } else if (o.kind === 'taxi') {
+      const passenger = g.peds ? g.peds.create(pd.target.clone(), [pd.target, pd.target, pd.target, pd.target], 0) : null;
+      if (passenger) {
+        passenger.state = 'cheer'; // waving the cab down
+        passenger.stateTime = -1e6;
+      }
+      this.active = { kind: 'taxi', deadline: this.t + 60 + d / 8, target: pd.target, dest: pd.dest, reward: o.reward, damage0: 0, phase: 'pickup', scares: 0, scareCd: 0, fastT: 0, passenger, label: 'Pick up the passenger' };
     } else {
       this.active = { kind: 'rush', deadline: this.t + rushTime(pd.len ?? 1000), target: pd.target, reward: o.reward, damage0: 0, rings: pd.rings, ring: 0, label: 'Checkpoint rush' };
     }
@@ -169,7 +210,7 @@ export class Events {
     g.hud.center(o.title.toUpperCase(), 2, 'good');
   }
 
-  private updateActive(): void {
+  private updateActive(dt: number): void {
     const g = this.game;
     const a = this.active!;
     const left = a.deadline - this.t;
@@ -196,6 +237,43 @@ export class Events {
         const taken = g.player.vehicle.damage - a.damage0;
         const paid = Math.round((a.reward * Math.max(0, 1 - taken * 0.015)) / 10) * 10;
         return this.finish(true, taken > 3 ? `Delivered, a little bruised (${Math.round(taken)}% damage).` : 'Delivered without a scratch.', paid);
+      }
+    } else if (a.kind === 'taxi') {
+      const v = g.player.vehicle;
+      if (g.mode !== 'car') return this.finish(false, a.phase === 'ride' ? 'Your passenger got out and walked.' : 'Fare cancelled: no cab showed up.');
+      if (a.phase === 'pickup') {
+        if (a.passenger && g.peds && !g.peds.peds.includes(a.passenger)) a.passenger = null; // despawned far away
+        if (Math.hypot(a.target.x - p.x, a.target.z - p.z) < 9 && Math.abs(v.kmh) < 8) {
+          if (a.passenger && g.peds) g.peds.peds.splice(g.peds.peds.indexOf(a.passenger), 1);
+          a.passenger = null;
+          a.phase = 'ride';
+          a.target = a.dest!;
+          a.damage0 = v.damage;
+          a.deadline = this.t + taxiTime(Math.hypot(a.target.x - p.x, a.target.z - p.z));
+          a.label = 'Drive your passenger';
+          g.setWaypoint(a.target.x, a.target.z);
+          g.hud.center('PASSENGER ON BOARD', 2, 'good');
+        } else line = `Pick up the passenger: ${formatTime(left)}${Math.hypot(a.target.x - p.x, a.target.z - p.z) < 30 ? ' · stop next to them' : ''}`;
+      } else {
+        // scares: a fresh dent, leaving the ground, or flat out for a few seconds
+        a.scareCd = Math.max(0, a.scareCd! - dt);
+        const dentNow = v.damage - a.damage0 - (a.lastDamage ?? 0);
+        a.fastT = Math.abs(v.kmh) > 135 ? a.fastT! + dt : 0;
+        a.airT = v.wheelsOnGround === 0 ? (a.airT ?? 0) + dt : 0;
+        const scared = dentNow > 1.5 || a.airT! > 0.5 || a.fastT! > 2.5;
+        a.lastDamage = v.damage - a.damage0;
+        if (scared && a.scareCd! <= 0) {
+          a.scares!++;
+          a.scareCd = 4;
+          a.fastT = 0;
+          g.hud.toast(`<b>Passenger:</b> ${this.rng.pick(TAXI_SCARED)}`, 2.5);
+        }
+        const taken = v.damage - a.damage0;
+        const tip = taxiTip(a.reward, taken, a.scares!);
+        line = `Drive your passenger: ${formatTime(left)} · fare ${formatMoney(a.reward)} + tip ${formatMoney(tip)}`;
+        if (Math.hypot(a.target.x - p.x, a.target.z - p.z) < 15 && Math.abs(v.kmh) < 25) {
+          return this.finish(true, tip > a.reward * 0.3 ? `"Best ride I've had all year." Tip ${formatMoney(tip)}.` : tip > 0 ? `"Thanks, I guess." Tip ${formatMoney(tip)}.` : '"Never again." No tip.', a.reward + tip);
+        }
       }
     } else if (a.kind === 'hotcar') {
       const spot = g.parked?.spots.find((s) => s.id === a.spotId);
@@ -235,6 +313,10 @@ export class Events {
     const g = this.game;
     const a = this.active!;
     this.active = null;
+    if (a.passenger && g.peds) {
+      a.passenger.state = 'walk';
+      a.passenger.stateTime = 0;
+    }
     this.beam.visible = false;
     this.ringMesh.visible = false;
     g.clearWaypoint();
@@ -269,6 +351,17 @@ export class Events {
       return d > min && d < max;
     });
     return ok.length ? this.rng.pick(ok) : null;
+  }
+
+  /** A road node (kerbside pickup) in a distance ring around p. */
+  private pickNode(p: THREE.Vector3, min: number, max: number): THREE.Vector3 | null {
+    const ok = this.game.city!.data.nodes.filter((n) => {
+      const d = Math.hypot(n.x - p.x, n.z - p.z);
+      return d > min && d < max && !n.roundabout;
+    });
+    if (!ok.length) return null;
+    const n = this.rng.pick(ok);
+    return new THREE.Vector3(n.x, n.y, n.z);
   }
 
   private pickSpot(p: THREE.Vector3) {

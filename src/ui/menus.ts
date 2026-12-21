@@ -170,6 +170,7 @@ export function openSettings(game: Game, back: () => void, tab: Tab = 'gameplay'
       <div class="muted" style="margin:-4px 0 8px">Realistic is how a modern road car feels. Simulation turns every assist off.</div>
       <div class="row"><span>Manual gears (X up, Z down)</span>${chk('manualGears', s.manualGears)}</div>
       <div class="row"><span>Speed units</span>${sel('units', s.units, [['kmh', 'km/h'], ['mph', 'mph']])}</div>
+      <div class="row"><span>On-screen touch controls</span>${sel('touchControls', s.touchControls, [['auto', 'Auto (touch screens)'], ['on', 'On'], ['off', 'Off']])}</div>
       <div class="row"><span>Day length (minutes)</span>${rng('dayLengthMinutes', s.dayLengthMinutes, 8, 60, 2)}<b data-val="dayLengthMinutes">${s.dayLengthMinutes}</b></div>
       <div class="row"><span>Tutorial hints from Dex</span>${chk('tutorialHints', !game.profile.tutorial.done)}</div>`;
   } else if (tab === 'graphics') {
@@ -247,6 +248,7 @@ export function applySettings(game: Game, key: keyof Settings): void {
   }
   if (key === 'trafficDensity' && game.traffic && s.trafficDensity !== null) game.traffic.density = s.trafficDensity;
   if (key === 'showFps') game.setFpsVisible(s.showFps);
+  if (key === 'touchControls') game.applyTouch();
 }
 
 const LABELS: Record<Action, string> = {

@@ -5,8 +5,9 @@ import type { Input } from '../core/input';
  * Left half: a drag pad that steers (and walks when on foot). Right side: gas, brake, drift, nitro.
  * Top right: get in/out, action, camera, phone, map, pause. Buttons press virtual keys.
  */
-export function touchWanted(params: URLSearchParams): boolean {
+export function touchWanted(params: URLSearchParams, setting: 'auto' | 'on' | 'off' = 'auto'): boolean {
   if (params.has('touch')) return params.get('touch') !== '0';
+  if (setting !== 'auto') return setting === 'on';
   try {
     return matchMedia('(pointer: coarse)').matches && 'ontouchstart' in window;
   } catch {
@@ -107,6 +108,12 @@ export class TouchControls {
 
   setVisible(v: boolean): void {
     this.root.style.display = v ? 'block' : 'none';
+  }
+
+  dispose(): void {
+    this.input.touchStick = null;
+    this.root.remove();
+    document.body.classList.remove('touch');
   }
 }
 

@@ -255,10 +255,7 @@ export class Game implements DebugHost {
       this.input.enabled = !open;
       this.touch?.setVisible(!open && !this.menuMode);
     };
-    if (touchWanted(this.params)) {
-      this.touch = new TouchControls(this.container, this.input);
-      this.touch.setVisible(!this.menuMode);
-    }
+    this.applyTouch();
     this.tutorial = new Tutorial(this);
     this.setFpsVisible(this.profile.settings.showFps);
     this.extraVehicles.push(() => this.race?.vehicles() ?? []);
@@ -1357,6 +1354,17 @@ export class Game implements DebugHost {
   }
   addMoney(n: number): void {
     this.profile.cash += n;
+  }
+  /** Create or remove the on-screen controls to match the setting (and ?touch). */
+  applyTouch(): void {
+    const want = touchWanted(this.params, this.profile.settings.touchControls);
+    if (want && !this.touch) {
+      this.touch = new TouchControls(this.container, this.input);
+      this.touch.setVisible(!this.menuMode && !this.screens.isOpen);
+    } else if (!want && this.touch) {
+      this.touch.dispose();
+      this.touch = null;
+    }
   }
   testDriveActive(): boolean {
     return !!this.testDriveState;

@@ -35,6 +35,7 @@ export interface Settings {
   drawDistance: number | null;
   trafficDensity: number | null;
   showFps: boolean;
+  touchControls: 'auto' | 'on' | 'off';
 }
 
 export interface Profile {
@@ -93,6 +94,7 @@ export const DEFAULT_SETTINGS: Settings = {
   drawDistance: null,
   trafficDensity: null,
   showFps: false,
+  touchControls: 'auto',
 };
 
 export function newProfile(): Profile {

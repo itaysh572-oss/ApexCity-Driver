@@ -20,6 +20,7 @@ import { FreeRoam } from './gameplay/freeRoam';
 import { StreetRaces, acceptChance } from './gameplay/streetRace';
 import { Breakables } from './gameplay/breakables';
 import { Billboards } from './gameplay/billboards';
+import { Events } from './gameplay/events';
 import { ApexController } from './gameplay/apexController';
 import { RIVALS } from './data/rivals';
 import { PoliceSystem } from './ai/police';
@@ -104,6 +105,7 @@ export class Game implements DebugHost {
   streetRaces: StreetRaces | null = null;
   breakables: Breakables | null = null;
   billboards: Billboards | null = null;
+  events: Events | null = null;
   tireFx: TireFx | null = null;
   private engineSmoke: ParticlePool | null = null;
   private sparks: ParticlePool | null = null;
@@ -265,6 +267,7 @@ export class Game implements DebugHost {
     if (this.city) this.streetRaces = new StreetRaces(this);
     if (this.city) this.breakables = new Breakables(this, this.city.props);
     if (this.city) this.billboards = new Billboards(this);
+    if (this.city) this.events = new Events(this);
     this.renderer.domElement.addEventListener('mousemove', (e) => {
       if (document.pointerLockElement === this.renderer.domElement || e.buttons) {
         this.mouseDX += e.movementX;
@@ -961,7 +964,8 @@ export class Game implements DebugHost {
       else if (m) {
         const lvl = repInfo(this.profile).level;
         this.hud.setPrompt(lvl >= m.ev.minRep ? `<kbd>E</kbd> Start race: <b>${escapeHtml(m.ev.name)}</b> (${m.ev.type})` : `${escapeHtml(m.ev.name)}: requires REP ${m.ev.minRep}`);
-      } else this.hud.setPrompt('');
+      } else if (this.events?.offer) this.hud.setPrompt(`<kbd>E</kbd> Accept: <b>${escapeHtml(this.events.offer.title)}</b> (${formatMoney(this.events.offer.reward)})`);
+      else this.hud.setPrompt('');
     }
     if (this.frame % 20 === 0) {
       const p = this.playerFocus();
@@ -1013,6 +1017,7 @@ export class Game implements DebugHost {
         this.tutorial?.update(dt);
         this.freeRoam?.update(dt);
         this.billboards?.update(dt, this.env.night);
+        this.events?.update(dt);
         this.streetRaces?.update(dt);
         this.profile.playtime += dt;
         if (this.mode === 'car') {
@@ -1263,6 +1268,9 @@ export class Game implements DebugHost {
   addMoney(n: number): void {
     this.profile.cash += n;
   }
+  testDriveActive(): boolean {
+    return !!this.testDriveState;
+  }
   addRep(n: number): void {
     this.profile.repXp += n;
   }
@@ -1347,6 +1355,7 @@ export class Game implements DebugHost {
       this.beginRace(m.ev);
       return;
     }
+    if (this.events?.offer && !this.nearPoi()) return this.events.accept();
     this.onInteract();
   }
   showroomUpdate: ((dt: number) => void) | null = null;
@@ -1795,6 +1804,71 @@ export class Game implements DebugHost {
   }
   lastExtrasInfo = '';
 
+  /** e2e: each dynamic event type, completed by teleporting through it, plus a timeout. */
+  testEvents(): string[] {
+    this.calmPolice();
+    const ev = this.events;
+    const fails: string[] = [];
+    if (!ev) return fails;
+    const cash0 = this.profile.cash;
+    const done0 = ev.completed;
+    const tick = () => {
+      for (let i = 0; i < 3; i++) ev.update(0.1);
+    };
+    // courier
+    if (!ev.makeOffer('courier')) fails.push('no courier offer');
+    else {
+      ev.accept();
+      const a = ev.active;
+      if (!a) fails.push('courier not active after accept');
+      else {
+        this.teleport(a.target.x, a.target.z, true, 0);
+        this.player.vehicle.damage = Math.min(this.player.vehicle.damage, a.damage0);
+        tick();
+        if (ev.active) fails.push('courier not completed at the destination');
+      }
+    }
+    // checkpoint rush
+    if (!ev.makeOffer('rush')) fails.push('no rush offer');
+    else {
+      ev.accept();
+      const rings = ev.active?.rings ?? [];
+      for (const r of rings) {
+        this.teleport(r.x, r.z, true, 0);
+        tick();
+      }
+      if (ev.active) fails.push(`rush not completed (${ev.active.ring}/${rings.length})`);
+    }
+    // hot car
+    if (!ev.makeOffer('hotcar')) fails.push('no hot car offer');
+    else {
+      ev.accept();
+      const a = ev.active!;
+      const spot = this.parked!.spots.find((s) => s.id === a.spotId)!;
+      spot.taken = true;
+      this.takeNewCar(spot.def, spot.color, new THREE.Vector3(spot.x, this.city!.terrain.heightAt(spot.x, spot.z) + 1, spot.z), spot.yaw, true);
+      tick();
+      if (a.phase !== 'deliver') fails.push('hot car not picked up');
+      this.calmPolice();
+      this.teleport(a.target.x, a.target.z, true, 0);
+      tick();
+      if (ev.active) fails.push('hot car not delivered to the chop shop');
+    }
+    if (ev.completed - done0 !== 3) fails.push(`expected 3 completed jobs, got ${ev.completed - done0}`);
+    if (this.profile.cash <= cash0) fails.push('jobs paid nothing');
+    // timeout
+    if (ev.makeOffer('courier')) {
+      ev.accept();
+      ev.active!.deadline = 0;
+      tick();
+      if (ev.active || !ev.lastResult.endsWith('fail')) fails.push('courier did not fail on timeout');
+    }
+    this.lastEventsInfo = `jobs ${ev.completed - done0}/3, last ${ev.lastResult}, cash +${this.profile.cash - cash0}`;
+    this.calmPolice();
+    return fails;
+  }
+  lastEventsInfo = '';
+
   /** e2e: challenge a traffic car to a street race and check that the opponent races. */
   testStreet(): string[] {
     this.calmPolice();
@@ -1881,7 +1955,7 @@ export class Game implements DebugHost {
   testInfo(): Record<string, unknown> {
     const failures = [...this.testFailures];
     if (this.maxSpeedSeen < 50) failures.push('player car never exceeded 50 km/h (max ' + this.maxSpeedSeen.toFixed(0) + ')');
-    return { maxKmh: Math.round(this.maxSpeedSeen), failures, drawCalls: this.renderer.info.render.calls, tris: this.renderer.info.render.triangles, race: this.lastRaceInfo, police: this.lastPoliceInfo, extras: this.lastExtrasInfo, street: this.lastStreetInfo, audio: this.audio.ctx ? this.audio.ctx.state + ' radio ' + (this.audio.radio?.def?.name ?? 'off') : 'none', traffic: this.traffic?.stats, peds: this.peds?.peds.length, pedHits: this.peds?.stats.hits };
+    return { maxKmh: Math.round(this.maxSpeedSeen), failures, drawCalls: this.renderer.info.render.calls, tris: this.renderer.info.render.triangles, race: this.lastRaceInfo, police: this.lastPoliceInfo, extras: this.lastExtrasInfo, events: this.lastEventsInfo, street: this.lastStreetInfo, audio: this.audio.ctx ? this.audio.ctx.state + ' radio ' + (this.audio.radio?.def?.name ?? 'off') : 'none', traffic: this.traffic?.stats, peds: this.peds?.peds.length, pedHits: this.peds?.stats.hits };
   }
   shotList(): string[] {
     return this.city ? ['street-day', 'downtown-day', 'downtown-night', 'harbor', 'canyon', 'beach-rain', 'hud', 'race-start', 'dealer', 'tuning', 'phone', 'rival', 'police', 'map', 'settings', 'menu', 'stunt'] : ['test-track'];

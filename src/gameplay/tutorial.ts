@@ -84,6 +84,7 @@ export class Tutorial {
     // police and races own the objective line while they run
     const busy = !!g.race || (g.police?.stars ?? 0) > 0;
     if (!busy) g.hud.setObjective(step.text);
+    else if (g.race) g.hud.setObjective('');
     if (step.done(g)) {
       tut.step++;
       g.audio.checkpoint();

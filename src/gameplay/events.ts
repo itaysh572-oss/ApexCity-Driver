@@ -1,0 +1,279 @@
+import * as THREE from 'three';
+import type { Game } from '../game';
+import { Rng } from '../core/rng';
+import { formatMoney, formatTime } from '../core/math';
+import { CARS, type CarDef } from '../data/cars';
+import { densify, nearestNode, randomRoute, rightLane, routePoints } from '../ai/pathfinding';
+import { pushMessage } from './apex';
+import { repInfo } from './state';
+
+/**
+ * Dynamic free-roam events. Every couple of minutes of free driving, someone texts a job:
+ * - courier: get a package across town before the clock runs out; dents cost you
+ * - hot car: a rare car is parked somewhere for a few minutes; steal it and bring it to the chop shop
+ * - checkpoint rush: a string of rings along the streets ahead, against the clock
+ * The player accepts with E (or ignores it, and the offer expires).
+ */
+export type EventKind = 'courier' | 'hotcar' | 'rush';
+
+export interface Offer {
+  kind: EventKind;
+  from: string;
+  title: string;
+  text: string;
+  reward: number;
+  expires: number;
+}
+
+/** Time allowed for a courier run over a straight-line distance (m). Roads wind, traffic exists. */
+export function courierTime(dist: number): number {
+  return Math.round(25 + (dist * 1.4) / 17);
+}
+/** Courier pay: base plus distance, minus 1.5% per point of damage taken on the way. */
+export function courierPay(dist: number, damageTaken: number): number {
+  const base = 500 + dist * 1.3;
+  return Math.max(0, Math.round((base * Math.max(0, 1 - damageTaken * 0.015)) / 10) * 10);
+}
+/** Rush time over a route length (m). */
+export function rushTime(len: number): number {
+  return Math.round(12 + len / 19);
+}
+export function hotCarBonus(price: number): number {
+  return Math.round((price * 0.25) / 50) * 50;
+}
+
+interface Active {
+  kind: EventKind;
+  deadline: number; // game time
+  target: THREE.Vector3;
+  reward: number;
+  damage0: number;
+  rings?: THREE.Vector3[];
+  ring?: number;
+  spotId?: number;
+  car?: CarDef;
+  phase?: 'steal' | 'deliver';
+  label: string;
+}
+
+const COURIER_FROM = ['Mira (Harbor Deli)', 'Old Kenji', 'Tess at the print shop', 'Pockets Pell'];
+const COURIER_GOODS = ['a box of cold cuts', 'a sealed envelope', 'a crate of vinyl', 'a cake. A big one', 'spare parts for a race car'];
+
+export class Events {
+  offer: Offer | null = null;
+  active: Active | null = null;
+  private t = 0;
+  private nextOffer = 120;
+  private rng = new Rng((Date.now() & 0xffff) ^ 0x5151);
+  private beam: THREE.Mesh;
+  private ringMesh: THREE.Mesh;
+  completed = 0;
+  lastResult = '';
+
+  constructor(private game: Game) {
+    const beamMat = new THREE.MeshBasicMaterial({ color: 0xffd000, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending });
+    this.beam = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, 120, 16, 1, true), beamMat);
+    this.beam.visible = false;
+    game.scene.add(this.beam);
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0x5ff6ff, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false });
+    this.ringMesh = new THREE.Mesh(new THREE.TorusGeometry(5.5, 0.5, 10, 48), ringMat);
+    this.ringMesh.visible = false;
+    game.scene.add(this.ringMesh);
+  }
+
+  private free(): boolean {
+    const g = this.game;
+    return g.mode === 'car' && !g.race && !g.screens.isOpen && (g.police?.stars ?? 0) === 0 && !!g.profile.tutorial.done && !g.testDriveActive();
+  }
+
+  update(dt: number): void {
+    const g = this.game;
+    this.t += dt;
+    if (this.active) return this.updateActive();
+    if (this.offer) {
+      if (this.t > this.offer.expires || g.race) {
+        this.offer = null;
+        this.nextOffer = this.t + 90 + this.rng.range(0, 60);
+      }
+      return;
+    }
+    if (this.free() && this.t > this.nextOffer) this.makeOffer();
+  }
+
+  makeOffer(kind?: EventKind): Offer | null {
+    const g = this.game;
+    const k: EventKind = kind ?? (['courier', 'hotcar', 'rush'] as const)[this.rng.int(0, 2)]!;
+    const p = g.playerFocus();
+    let o: Offer;
+    if (k === 'courier') {
+      const tgt = this.pickPoint(p, 700, 1500);
+      if (!tgt) return null;
+      const d = Math.hypot(tgt.x - p.x, tgt.z - p.z);
+      o = { kind: k, from: this.rng.pick(COURIER_FROM), title: 'Courier job', text: `I need ${this.rng.pick(COURIER_GOODS)} delivered. You have ${formatTime(courierTime(d))}. Don't scratch it.`, reward: courierPay(d, 0), expires: this.t + 25 };
+      this.pending = { target: tgt };
+    } else if (k === 'hotcar') {
+      const spot = this.pickSpot(p);
+      if (!spot) return null;
+      const lvl = repInfo(g.profile).level;
+      const pool = CARS.filter((c) => !c.tags.includes('police') && !c.tags.includes('bus') && !c.tags.includes('joke') && c.price >= 60000 + lvl * 6000 && c.price <= 260000 + lvl * 40000);
+      const car = pool.length ? this.rng.pick(pool) : CARS[0]!;
+      spot.def = car;
+      spot.color = car.colors[0]!;
+      o = { kind: k, from: 'Rook', title: 'Hot car', text: `Someone left a ${car.brand} ${car.model} parked across town. It's yours for four minutes if you can get it to the chop shop.`, reward: hotCarBonus(car.price), expires: this.t + 25 };
+      this.pending = { target: new THREE.Vector3(spot.x, 0, spot.z), spotId: spot.id, car };
+    } else {
+      const city = g.city!.data;
+      const start = nearestNode(city, p.x, p.z);
+      const path = randomRoute(city, start, 1100, () => this.rng.next());
+      const pts = densify(routePoints(city, path, (e) => rightLane(e)), 10);
+      if (pts.length < 40) return null;
+      const rings: THREE.Vector3[] = [];
+      let len = 0;
+      for (let i = 1; i < pts.length; i++) {
+        len += Math.hypot(pts[i]!.x - pts[i - 1]!.x, pts[i]!.z - pts[i - 1]!.z);
+        if (len > 140 * (rings.length + 1) && rings.length < 7) rings.push(new THREE.Vector3(pts[i]!.x, pts[i]!.y, pts[i]!.z));
+      }
+      if (rings.length < 5) return null;
+      o = { kind: k, from: 'Juno Vasquez', title: 'Checkpoint rush', text: `${rings.length} rings through the streets near you. ${formatTime(rushTime(len))} on the clock. Show me.`, reward: 300 + rings.length * 120, expires: this.t + 25 };
+      this.pending = { target: rings[0]!, rings, len };
+    }
+    this.offer = o;
+    pushMessage(g.profile, { from: o.from, text: `${o.title}: ${o.text} Pays ${formatMoney(o.reward)}.` }, Date.now());
+    g.hud.toast(`<b>${o.title}</b> from ${o.from}: ${formatMoney(o.reward)}. Press <kbd>E</kbd> to accept.`, 6);
+    g.audio.message();
+    return o;
+  }
+  private pending: { target: THREE.Vector3; spotId?: number; car?: CarDef; rings?: THREE.Vector3[]; len?: number } | null = null;
+
+  /** E with an offer on the table. */
+  accept(): void {
+    const g = this.game;
+    const o = this.offer;
+    const pd = this.pending;
+    if (!o || !pd) return;
+    this.offer = null;
+    const p = g.playerFocus();
+    const d = Math.hypot(pd.target.x - p.x, pd.target.z - p.z);
+    if (o.kind === 'courier') {
+      this.active = { kind: 'courier', deadline: this.t + courierTime(d), target: pd.target, reward: o.reward, damage0: g.player.vehicle.damage, label: 'Deliver the package' };
+    } else if (o.kind === 'hotcar') {
+      this.active = { kind: 'hotcar', deadline: this.t + 240, target: pd.target, reward: o.reward, damage0: 0, spotId: pd.spotId, car: pd.car, phase: 'steal', label: `Steal the ${pd.car!.model}` };
+    } else {
+      this.active = { kind: 'rush', deadline: this.t + rushTime(pd.len ?? 1000), target: pd.target, reward: o.reward, damage0: 0, rings: pd.rings, ring: 0, label: 'Checkpoint rush' };
+    }
+    g.setWaypoint(this.active.target.x, this.active.target.z);
+    g.hud.center(o.title.toUpperCase(), 2, 'good');
+  }
+
+  private updateActive(): void {
+    const g = this.game;
+    const a = this.active!;
+    const left = a.deadline - this.t;
+    const p = g.playerFocus();
+    // marker
+    if (a.kind === 'rush') {
+      const r = a.rings![a.ring!]!;
+      this.ringMesh.visible = true;
+      this.ringMesh.position.set(r.x, g.city!.terrain.heightAt(r.x, r.z) + 5.4, r.z);
+      const nx = a.rings![a.ring! + 1] ?? r;
+      this.ringMesh.rotation.set(0, Math.atan2(nx.x - r.x, nx.z - r.z), 0);
+      this.beam.visible = false;
+    } else {
+      this.beam.visible = true;
+      this.beam.position.set(a.target.x, g.city!.terrain.heightAt(a.target.x, a.target.z) + 60, a.target.z);
+      this.ringMesh.visible = false;
+    }
+    if (left <= 0) return this.finish(false, 'Out of time.');
+    if (g.race) return this.finish(false, 'Job dropped for the race.');
+    let line = `${a.label}: ${formatTime(left)}`;
+    if (a.kind === 'courier') {
+      line += ` · ${formatMoney(Math.round((a.reward * Math.max(0, 1 - (g.player.vehicle.damage - a.damage0) * 0.015)) / 10) * 10)}`;
+      if (g.mode === 'car' && Math.hypot(a.target.x - p.x, a.target.z - p.z) < 15) {
+        const taken = g.player.vehicle.damage - a.damage0;
+        const paid = Math.round((a.reward * Math.max(0, 1 - taken * 0.015)) / 10) * 10;
+        return this.finish(true, taken > 3 ? `Delivered, a little bruised (${Math.round(taken)}% damage).` : 'Delivered without a scratch.', paid);
+      }
+    } else if (a.kind === 'hotcar') {
+      const spot = g.parked?.spots.find((s) => s.id === a.spotId);
+      if (a.phase === 'steal') {
+        if (spot?.taken && g.player.owned?.id === a.car!.id) {
+          a.phase = 'deliver';
+          a.deadline = Math.max(a.deadline, this.t + 150);
+          const chop = g.city!.data.pois.find((q) => q.kind === 'chop');
+          if (chop) {
+            a.target = new THREE.Vector3(chop.x, 0, chop.z);
+            g.setWaypoint(chop.x, chop.z);
+          }
+          a.label = `Bring the ${a.car!.model} to the chop shop`;
+          g.hud.center('GOT IT. NOW THE CHOP SHOP', 2, 'good');
+        } else if (spot?.taken) return this.finish(false, 'Someone else got to it first.');
+      } else {
+        if (g.player.owned?.id !== a.car!.id) return this.finish(false, 'You left the car behind.');
+        if ((g.police?.stars ?? 0) > 0) line = `Lose the police before the chop shop: ${formatTime(left)}`;
+        else if (Math.hypot(a.target.x - p.x, a.target.z - p.z) < 25) return this.finish(true, `Rook's buyer takes a look at the ${a.car!.model}. Nice.`);
+      }
+    } else {
+      const r = a.rings![a.ring!]!;
+      if (Math.hypot(r.x - p.x, r.z - p.z) < 7) {
+        a.ring!++;
+        g.audio.checkpoint();
+        if (a.ring! >= a.rings!.length) return this.finish(true, `Rush complete with ${formatTime(left)} to spare.`);
+        const nx = a.rings![a.ring!]!;
+        a.target = nx;
+        g.setWaypoint(nx.x, nx.z);
+      }
+      line = `Checkpoint rush ${a.ring}/${a.rings!.length}: ${formatTime(left)}`;
+    }
+    if ((g.police?.stars ?? 0) === 0 || a.kind === 'hotcar') g.hud.setObjective(line);
+  }
+
+  private finish(ok: boolean, why: string, pay?: number): void {
+    const g = this.game;
+    const a = this.active!;
+    this.active = null;
+    this.beam.visible = false;
+    this.ringMesh.visible = false;
+    g.clearWaypoint();
+    g.hud.setObjective('');
+    this.nextOffer = this.t + 120 + this.rng.range(0, 90);
+    if (ok) {
+      const cash = pay ?? a.reward;
+      g.profile.cash += cash;
+      g.addRep(Math.round(30 + cash / 40));
+      g.audio.cash();
+      this.completed++;
+      g.hud.center('JOB DONE', 2, 'good');
+      g.hud.toast(`${why} +${formatMoney(cash)}`, 5);
+    } else {
+      g.hud.center('JOB FAILED', 2);
+      g.hud.toast(why, 4);
+    }
+    this.lastResult = `${a.kind} ${ok ? 'ok' : 'fail'}`;
+  }
+
+  cancel(): void {
+    if (this.active) this.finish(false, 'Job cancelled.');
+    this.offer = null;
+  }
+
+  private pickPoint(p: THREE.Vector3, min: number, max: number): THREE.Vector3 | null {
+    const city = this.game.city!.data;
+    const cands = city.pois.filter((q) => q.kind !== 'landmark').map((q) => new THREE.Vector3(q.x, q.y, q.z));
+    for (const n of city.nodes) if (this.rng.chance(0.08)) cands.push(new THREE.Vector3(n.x, n.y, n.z));
+    const ok = cands.filter((c) => {
+      const d = Math.hypot(c.x - p.x, c.z - p.z);
+      return d > min && d < max;
+    });
+    return ok.length ? this.rng.pick(ok) : null;
+  }
+
+  private pickSpot(p: THREE.Vector3) {
+    const pk = this.game.parked;
+    if (!pk) return null;
+    const ok = pk.spots.filter((s) => {
+      const d = Math.hypot(s.x - p.x, s.z - p.z);
+      return !s.taken && d > pk.radius + 40 && d < 1100;
+    });
+    return ok.length ? this.rng.pick(ok) : null;
+  }
+}

@@ -26,7 +26,7 @@ html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-f
 .hud-stars span.on { color: #fff; text-shadow: 0 0 10px #fff; }
 .hud-stars span.flash { animation: starflash 0.5s infinite alternate; }
 @keyframes starflash { from { color: #ff3355; } to { color: #3388ff; } }
-.hud-objective { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); background: var(--panel); border: 1px solid var(--panel-border); padding: 8px 18px; border-radius: 6px; font-size: 20px; font-weight: 600; letter-spacing: 0.5px; display: none; }
+.hud-objective { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); max-width: min(720px, 60vw); text-align: center; background: var(--panel); border: 1px solid var(--panel-border); padding: 8px 18px; border-radius: 6px; font-size: 20px; font-weight: 600; letter-spacing: 0.5px; display: none; }
 .hud-race { position: absolute; top: 70px; left: 24px; background: var(--panel); border-left: 3px solid var(--pink); padding: 10px 16px; font-size: 20px; line-height: 1.35; min-width: 210px; display: none; }
 .hud-race b { color: var(--neon); font-size: 34px; }
 .hud-center { position: absolute; top: 34%; left: 50%; transform: translate(-50%, -50%) scale(0.8); font-size: 96px; font-weight: 800; letter-spacing: 4px; opacity: 0; transition: opacity 0.15s, transform 0.15s; text-shadow: 0 0 30px var(--pink), 0 4px 0 #000; text-align: center; white-space: nowrap; }
@@ -39,8 +39,8 @@ html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-f
 .hud-prompt kbd, .hud-phone kbd, .hud-toast kbd, .key { display: inline-block; min-width: 26px; padding: 1px 7px; border: 1px solid #fff; border-radius: 4px; margin-right: 6px; font-family: var(--font); font-weight: 700; text-align: center; background: rgba(255,255,255,0.08); }
 .hud-toast { position: absolute; top: 120px; right: 24px; background: var(--panel); border-right: 3px solid var(--neon); padding: 10px 16px; font-size: 19px; max-width: 360px; transform: translateX(30px); opacity: 0; transition: transform 0.25s, opacity 0.25s; }
 .hud-toast.show { transform: translateX(0); opacity: 1; }
-.hud-radio { position: absolute; top: 20px; left: 50%; opacity: 0; transform: translateX(-50%) translateY(-120%); background: var(--panel); padding: 8px 20px; border-radius: 0 0 8px 8px; font-size: 20px; transition: transform 0.25s; border-bottom: 2px solid var(--violet); }
-.hud-radio.show { opacity: 1; transform: translateX(-50%) translateY(-20px); }
+.hud-radio { position: absolute; bottom: 24px; left: 50%; opacity: 0; transform: translateX(-50%) translateY(140%); background: var(--panel); padding: 8px 20px; border-radius: 8px 8px 0 0; font-size: 20px; transition: transform 0.25s, opacity 0.25s; border-top: 2px solid var(--violet); }
+.hud-radio.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 .hud-assist { position: absolute; right: 290px; bottom: 26px; font-size: 14px; color: rgba(255,255,255,0.55); letter-spacing: 1px; }
 
 /* ---------- Minimap ---------- */

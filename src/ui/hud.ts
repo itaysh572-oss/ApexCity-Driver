@@ -90,17 +90,17 @@ export class Hud {
 
   setObjective(text: string): void {
     this.objectiveEl.textContent = text;
-    this.objectiveEl.style.display = text ? '' : 'none';
+    this.objectiveEl.style.display = text ? 'block' : 'none';
   }
 
   setRace(html: string): void {
     this.raceEl.innerHTML = html;
-    this.raceEl.style.display = html ? '' : 'none';
+    this.raceEl.style.display = html ? 'block' : 'none';
   }
 
   setPrompt(text: string): void {
     this.promptEl.innerHTML = text;
-    this.promptEl.style.display = text ? '' : 'none';
+    this.promptEl.style.display = text ? 'block' : 'none';
   }
 
   /** Unread phone messages badge. */

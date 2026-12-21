@@ -585,14 +585,29 @@ function streetEdge(fp: { x: number; z: number }[], cx: number, cz: number) {
   return { a, b, L, mx, mz, nx, nz, yaw: Math.atan2(nx, nz) };
 }
 function shrink(q: { x: number; z: number }[], m: number) {
-  const cx = q.reduce((s, p) => s + p.x, 0) / 4;
-  const cz = q.reduce((s, p) => s + p.z, 0) / 4;
+  const cx = q.reduce((s, p) => s + p.x, 0) / q.length;
+  const cz = q.reduce((s, p) => s + p.z, 0) / q.length;
   return q.map((p) => {
     const dx = cx - p.x;
     const dz = cz - p.z;
     const L = Math.hypot(dx, dz) || 1;
     return { x: p.x + (dx / L) * m, z: p.z + (dz / L) * m };
   });
+}
+
+/** Cut the corners of a quad: an octagon with corner cuts of k metres (towers with chamfered corners). */
+function chamfer(q: { x: number; z: number }[], k: number) {
+  const out: { x: number; z: number }[] = [];
+  for (let i = 0; i < q.length; i++) {
+    const p = q[i]!;
+    const prev = q[(i + q.length - 1) % q.length]!;
+    const next = q[(i + 1) % q.length]!;
+    const lp = Math.hypot(prev.x - p.x, prev.z - p.z) || 1;
+    const ln = Math.hypot(next.x - p.x, next.z - p.z) || 1;
+    out.push({ x: p.x + ((prev.x - p.x) / lp) * k, z: p.z + ((prev.z - p.z) / lp) * k });
+    out.push({ x: p.x + ((next.x - p.x) / ln) * k, z: p.z + ((next.z - p.z) / ln) * k });
+  }
+  return out;
 }
 
 const AWNING_COLORS = [0xb5342c, 0x2f6b4f, 0x24527a, 0xd9a527, 0x7a3b6e, 0xe8e0d0, 0x3a3a3a];
@@ -691,18 +706,25 @@ export function fillBlock(b: Block, bb: BuildingBuilder, extras: ExtraProp[]): v
       let y = SLAB + fh;
       // setback tiers, each capped by a cornice
       const tiers = floors > 25 ? rng.int(2, 3) : floors > 14 && rng.chance(0.5) ? 2 : 1;
-      let cur = fp;
+      let cur4 = fp;
+      // some towers have their corners cut (an octagonal plan) above the podium
+      const sideMin = Math.min(Math.hypot(fp[1]!.x - fp[0]!.x, fp[1]!.z - fp[0]!.z), Math.hypot(fp[2]!.x - fp[1]!.x, fp[2]!.z - fp[1]!.z));
+      const cut = floors > 18 && rng.chance(0.3) ? sideMin * rng.range(0.14, 0.24) : 0;
+      let cur = cut ? chamfer(fp, cut) : fp;
       for (let t = 0; t < tiers; t++) {
         const tFloors = Math.round(floors / tiers);
         const yTop = y + tFloors * fh;
         bb.prism(cur, y, yTop, tile, TILE.roof, seed, lit, 3.2, fh, true, (y - SLAB) / fh);
         bb.ledge(cur, yTop - 0.2, 0.7, 0.3, seed);
         y = yTop;
-        cur = shrink(cur, rng.range(2, 5));
+        const inset = rng.range(2, 5);
+        cur = shrink(cur, inset);
+        cur4 = shrink(cur4, inset);
       }
       let top = y;
       const c = quadPoint(fp, 0.5, 0.5);
-      if (floors > 22 && rng.chance(0.35)) {
+      const crowned = floors > 22 && rng.chance(0.35);
+      if (crowned) {
         // a crown: pyramid roof with a spire
         const ch = rng.range(6, 16);
         bb.pyramid(cur, top + 0.5, ch, seed, rng.pick([TILE.darkPanel, TILE.glassGold, TILE.glassTeal]));
@@ -714,8 +736,8 @@ export function fillBlock(b: Block, bb: BuildingBuilder, extras: ExtraProp[]): v
         else if (roll < 0.58) extras.push({ kind: 'helipad', x: c.x, z: c.z, y: top, yaw: 0, s: 1 });
         else if (roll < 0.75) extras.push({ kind: 'watertower', x: c.x, z: c.z, y: top, yaw: rng.range(0, 3), s: 1.3 });
       }
-      for (let k = 0; k < rng.int(1, 4); k++) {
-        const p = quadPoint(cur, rng.range(0.2, 0.8), rng.range(0.2, 0.8));
+      for (let k = 0, nAc = crowned ? 0 : rng.int(1, 4); k < nAc; k++) {
+        const p = quadPoint(cur4, rng.range(0.25, 0.75), rng.range(0.25, 0.75));
         extras.push({ kind: 'ac', x: p.x, z: p.z, y: y, yaw: 0, s: 1 });
       }
     });

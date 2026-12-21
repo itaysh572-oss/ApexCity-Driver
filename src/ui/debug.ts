@@ -15,6 +15,7 @@ export interface DebugHost {
   toggleAiLines(): void;
   setHeat(stars: number): void;
   startRace(kind: string): void;
+  offerJob(kind: string): void;
 }
 
 export const TELEPORTS: [string, number, number][] = [
@@ -56,7 +57,9 @@ export class DebugMenu {
       <h4>Heat</h4>
       <button data-heat="0">0★</button><button data-heat="1">1★</button><button data-heat="3">3★</button><button data-heat="5">5★</button>
       <h4>Races</h4>
-      <button data-race="sprint">Sprint</button><button data-race="circuit">Circuit</button><button data-race="drag">Drag</button><button data-race="drift">Drift</button><button data-race="touge">Touge</button><button data-race="highway">Highway</button>
+      <button data-race="sprint">Sprint</button><button data-race="circuit">Circuit</button><button data-race="drag">Drag</button><button data-race="drift">Drift</button><button data-race="touge">Touge</button><button data-race="highway">Highway</button><button data-race="timetrial">Time trial</button>
+      <h4>Jobs (text offer, accept with E)</h4>
+      <button data-job="courier">Courier</button><button data-job="hotcar">Hot car</button><button data-job="rush">Rush</button><button data-job="taxi">Taxi</button><button data-job="valet">Valet</button>
       <h4>Rivals</h4>${rivals}
       <h4>AI</h4><button class="dbg-ai">toggle AI debug lines</button>`;
     parent.appendChild(this.root);
@@ -75,6 +78,7 @@ export class DebugMenu {
       if (b.dataset.heat) host.setHeat(Number(b.dataset.heat));
       if (b.dataset.rival) host.jumpToRival(Number(b.dataset.rival));
       if (b.dataset.race) host.startRace(b.dataset.race);
+      if (b.dataset.job) host.offerJob(b.dataset.job);
       if (b.classList.contains('dbg-spawn')) host.spawnPlayerCar((this.root.querySelector('.dbg-car') as HTMLSelectElement).value);
       if (b.classList.contains('dbg-ai')) host.toggleAiLines();
       b.blur();

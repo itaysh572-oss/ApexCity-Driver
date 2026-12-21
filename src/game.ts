@@ -21,7 +21,7 @@ import { StreetRaces, acceptChance } from './gameplay/streetRace';
 import { Breakables } from './gameplay/breakables';
 import { speedBlurAmount } from './core/speedBlur';
 import { Billboards } from './gameplay/billboards';
-import { Events } from './gameplay/events';
+import { Events, type EventKind } from './gameplay/events';
 import { ghostPose, ghostStore } from './gameplay/ghost';
 import { TouchControls, touchWanted } from './ui/touch';
 import { ApexController } from './gameplay/apexController';
@@ -1501,6 +1501,12 @@ export class Game implements DebugHost {
   setHeat(s: number): void {
     const p = this.playerFocus();
     this.police?.heat.set(s, p.x, p.z);
+  }
+  offerJob(kind: string): void {
+    if (!this.events) return;
+    this.events.cancel();
+    this.profile.tutorial.done = true;
+    if (!this.events.makeOffer(kind as EventKind)) this.hud.toast('No job of that kind fits around here. Try another spot.');
   }
   startRace(k: string): void {
     const ev = RACES.find((r) => r.id === k || r.type === k);

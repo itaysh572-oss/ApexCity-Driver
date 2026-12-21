@@ -2572,7 +2572,7 @@ export class Game implements DebugHost {
         break;
       case 'downtown-day':
         set(14, 'clear');
-        fc(260, 140, 380, 0, 40, -60);
+        fc(460, 230, 600, 0, 60, -60);
         break;
       case 'downtown-night':
         set(22.5, 'clear');

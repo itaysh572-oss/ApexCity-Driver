@@ -88,3 +88,4 @@ Times are Israel time (UTC+2), taken from the git commit times.
 - 2026-12-21 09:52 Street trees: Old Town and beach streets get a line of trees in the pavement near the kerb every 14 to 19 m (palms by the sea).
 - 2026-12-21 10:05 Report screenshots retaken with all the morning's graphics (the shot tool now closes panels first). That 60 s run failed one check: the rival in the Apex List test covered 97 m of the required 100 m in 25 s, the same flaky AI-progress family as the street race. The check now prints the rival's position and speed every 3 s when it fails; the next two full runs passed.
 - 2026-12-21 10:08 Downtown: a glass bus shelter with a bench on one side of most blocks, facing the road.
+- 2026-12-21 10:11 Screenshot camera for downtown by day moved out and up so it shows the skyline instead of the side of one tower.

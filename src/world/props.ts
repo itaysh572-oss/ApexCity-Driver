@@ -159,7 +159,7 @@ export class Props {
     for (const ex of extras) {
       if (ex.kind === 'tree') {
         treeMats.push(mat(ex.x, ex.y, ex.z, ex.yaw, ex.s));
-        treeCols.push(new THREE.Color().setHSL(0.25 + rng.range(-0.04, 0.05), 0.45, 0.25 + rng.range(-0.05, 0.05)));
+        treeCols.push(new THREE.Color().setHSL(0.25 + rng.range(-0.04, 0.05), 0.42, 0.3 + rng.range(-0.05, 0.05), THREE.SRGBColorSpace));
         this.trees.push({ x: ex.x, z: ex.z });
       } else if (ex.kind === 'palm') {
         palmMats.push(mat(ex.x, ex.y, ex.z, ex.yaw, ex.s));
@@ -264,6 +264,7 @@ export class Props {
     const planterMats: THREE.Matrix4[] = [];
     const binMats: THREE.Matrix4[] = [];
     const doorMats: THREE.Matrix4[] = [];
+    const rchimMats: THREE.Matrix4[] = [];
     for (const ex of extras) {
       switch (ex.kind) {
         case 'container':
@@ -301,10 +302,10 @@ export class Props {
         case 'fence':
           if (rng.chance(0.65)) {
             fenceMats.push(matS(ex.x, ex.y, ex.z, ex.yaw, 1, rng.range(0.9, 1.3), ex.w ?? 10));
-            fenceCols.push(new THREE.Color().setHSL(0.27 + rng.range(-0.03, 0.03), 0.42, 0.2 + rng.range(-0.03, 0.04)));
+            fenceCols.push(new THREE.Color().setHSL(0.27 + rng.range(-0.03, 0.03), 0.38, 0.26 + rng.range(-0.03, 0.04), THREE.SRGBColorSpace));
           } else {
             fenceMats.push(matS(ex.x, ex.y, ex.z, ex.yaw, 0.5, 0.7, ex.w ?? 10));
-            fenceCols.push(new THREE.Color().setHSL(0.1, 0.2, 0.78));
+            fenceCols.push(new THREE.Color().setHSL(0.1, 0.15, 0.8, THREE.SRGBColorSpace));
           }
           break;
         case 'mailbox':
@@ -318,6 +319,9 @@ export class Props {
           break;
         case 'rollerdoor':
           doorMats.push(mat(ex.x, ex.y, ex.z, ex.yaw));
+          break;
+        case 'roofchimney':
+          rchimMats.push(mat(ex.x, ex.y, ex.z, ex.yaw, ex.s));
           break;
       }
     }
@@ -381,6 +385,8 @@ export class Props {
     this.group.add(makeInstanced(frame, new THREE.MeshStandardMaterial({ color: 0x3a3d40, roughness: 0.7 }), doorMats));
     const bumpers = mergeAll([new THREE.BoxGeometry(0.35, 1.0, 0.35).translate(-2.6, 0.5, 0.25), new THREE.BoxGeometry(0.35, 1.0, 0.35).translate(2.6, 0.5, 0.25)]);
     this.group.add(makeInstanced(bumpers, new THREE.MeshStandardMaterial({ color: 0xe0b020, roughness: 0.6 }), doorMats));
+    const rchim = mergeAll([new THREE.BoxGeometry(0.7, 1.6, 0.55).translate(0, 0.8, 0), new THREE.BoxGeometry(0.82, 0.14, 0.67).translate(0, 1.6, 0), new THREE.CylinderGeometry(0.1, 0.1, 0.3, 6).translate(0.15, 1.82, 0)]);
+    this.group.add(makeInstanced(rchim, new THREE.MeshStandardMaterial({ color: 0x8e4a3a, roughness: 0.9 }), rchimMats, undefined, true));
     const mailbox = mergeAll([new THREE.BoxGeometry(0.08, 1.0, 0.08).translate(0, 0.5, 0), new THREE.BoxGeometry(0.28, 0.26, 0.5).translate(0, 1.1, 0)]);
     this.group.add(makeInstanced(mailbox, new THREE.MeshStandardMaterial({ color: 0x2b4b7a, roughness: 0.5, metalness: 0.3 }), mailMats));
   }

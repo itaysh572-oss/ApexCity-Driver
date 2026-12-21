@@ -613,7 +613,7 @@ function chamfer(q: { x: number; z: number }[], k: number) {
 const AWNING_COLORS = [0xb5342c, 0x2f6b4f, 0x24527a, 0xd9a527, 0x7a3b6e, 0xe8e0d0, 0x3a3a3a];
 
 export interface ExtraProp {
-  kind: 'container' | 'tank' | 'chimney' | 'antenna' | 'ac' | 'tree' | 'palm' | 'crane' | 'helipad' | 'bench' | 'fountain' | 'awning' | 'watertower' | 'fence' | 'mailbox' | 'planter' | 'bin' | 'rollerdoor';
+  kind: 'container' | 'tank' | 'chimney' | 'antenna' | 'ac' | 'tree' | 'palm' | 'crane' | 'helipad' | 'bench' | 'fountain' | 'awning' | 'watertower' | 'fence' | 'mailbox' | 'planter' | 'bin' | 'rollerdoor' | 'roofchimney';
   /** awning / fence: width along the wall (m) */
   w?: number;
   x: number;
@@ -634,6 +634,16 @@ export function fillBlock(b: Block, bb: BuildingBuilder, extras: ExtraProp[]): v
   const d: DistrictId = b.district;
   const lotsAlong = (n: number, m: number, fn: (lot: { x: number; z: number }[], i: number, j: number) => void) => {
     for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) fn(subQuad(q, i / n, (i + 1) / n, j / m, (j + 1) / m), i, j);
+  };
+  /** A small brick chimney poking out of a pitched roof just off the ridge. */
+  const roofChimney = (fp: { x: number; z: number }[], top: number, gh: number) => {
+    const l01 = Math.hypot(fp[1]!.x - fp[0]!.x, fp[1]!.z - fp[0]!.z);
+    const l12 = Math.hypot(fp[2]!.x - fp[1]!.x, fp[2]!.z - fp[1]!.z);
+    const along = rng.range(0.2, 0.8);
+    const off = rng.pick([0.36, 0.64]);
+    const p = l01 >= l12 ? quadPoint(fp, along, off) : quadPoint(fp, off, along);
+    // roof height at 36% / 64% across is 72% of the gable height
+    extras.push({ kind: 'roofchimney', x: p.x, z: p.z, y: top + gh * 0.72 - 0.5, yaw: Math.atan2(fp[1]!.x - fp[0]!.x, fp[1]!.z - fp[0]!.z), s: rng.range(0.85, 1.2) });
   };
   const w = Math.hypot(q[1]!.x - q[0]!.x, q[1]!.z - q[0]!.z);
   const h = Math.hypot(q[3]!.x - q[0]!.x, q[3]!.z - q[0]!.z);
@@ -756,7 +766,9 @@ export function fillBlock(b: Block, bb: BuildingBuilder, extras: ExtraProp[]): v
       const top = SLAB + floors * fh;
       bb.prism(fp, SLAB, top, tile, TILE.roof, sd, rng.range(0.3, 0.6), 3.0, fh);
       bb.ledge(fp, top - 0.1, 0.2, 0.25, sd);
-      bb.gable(fp, top, rng.range(2.2, 3.4), sd);
+      const gh = rng.range(2.2, 3.4);
+      bb.gable(fp, top, gh, sd);
+      if (rng.chance(0.65)) roofChimney(fp, top, gh);
       // fence round the lot, a tree and a mailbox at the front
       const edgeLot = shrink(lot, 0.6);
       for (let k = 0; k < 4; k++) {
@@ -825,7 +837,11 @@ export function fillBlock(b: Block, bb: BuildingBuilder, extras: ExtraProp[]): v
             bb.prism(rail, by + 0.16, by + 1.0, TILE.concrete, TILE.concrete, seed + 7, 0, 50, 50, false);
           }
         }
-        if (d === 'oldtown' && rng.chance(0.7)) bb.gable(fp, top, rng.range(1.8, 3), seed);
+        if (d === 'oldtown' && rng.chance(0.7)) {
+          const gh = rng.range(1.8, 3);
+          bb.gable(fp, top, gh, seed);
+          if (rng.chance(0.55)) roofChimney(fp, top, gh);
+        }
         else if (rng.chance(d === 'oldtown' ? 0.15 : 0.08)) {
           const p = quadPoint(fp, rng.range(0.3, 0.7), rng.range(0.3, 0.7));
           extras.push({ kind: 'watertower', x: p.x, z: p.z, y: top, yaw: rng.range(0, 3), s: 0.8 });

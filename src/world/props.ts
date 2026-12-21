@@ -401,7 +401,8 @@ export class Props {
 /** Lumpy foliage blobs merged into one crown, with darker undersides. */
 function leafCluster(rng: Rng, blobs: [number, number, number, number][]): THREE.BufferGeometry {
   const parts = blobs.map(([x, y, z, r]) => {
-    const g = new THREE.IcosahedronGeometry(r, 0).toNonIndexed();
+    const ico = new THREE.IcosahedronGeometry(r, 0);
+    const g = ico.index ? ico.toNonIndexed() : ico;
     const pos = g.attributes.position!;
     // jitter shared vertices identically so the blob stays closed
     const seen = new Map<string, number>();

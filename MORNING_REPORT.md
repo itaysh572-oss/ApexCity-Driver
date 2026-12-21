@@ -87,7 +87,8 @@ GitHub Pages עדיין לא מופעל, ולכן הקישור לא עובד ע�
 | ![Old Town לפני: הבתים על שפת המדרכה, הולך הרגל בתוך הבית](docs/screenshots/sidewalk-before.png) | ![Old Town אחרי: מדרכה, והולך רגל מעוגל הולך עליה](docs/screenshots/sidewalk-after.png) |
 | ![מלון על החוף עם מרפסות בכל קומה ופנטהאוז](docs/screenshots/beach-hotel.png) | ![שכונת הווילות מאחורי החוף](docs/screenshots/seaside-suburb.png) |
 | ![חישוקים עם שפה מבריקה וחישורים בולטים](docs/screenshots/rims.png) | ![קו הרקיע: מגדלים מתומנים, כתרים ומדרגות](docs/screenshots/skyline-variety.png) |
-| ![ארובות על גגות הרעפים, עצים ומשוכות בצבע עשיר יותר](docs/screenshots/roof-chimneys.png) | |
+| ![ארובות על גגות הרעפים, עצים ומשוכות בצבע עשיר יותר](docs/screenshots/roof-chimneys.png) | ![סוככים מפוספסים מעל המדרכה](docs/screenshots/awning-stripes.png) |
+| ![מכסה ביוב וטלאי אספלט בנתיב](docs/screenshots/road-manhole.png) | |
 
 ## באגים ומגבלות ידועים
 - תוקן בבוקר: ב‑Old Town ובחלק מהמרכז הבניינים עמדו על שפת המדרכה, והולכי הרגל הלכו בתוכם (ולכן כמעט לא ראו אותם שם). עכשיו לכל בלוק יש מדרכה פנויה של כשלושה מטרים.

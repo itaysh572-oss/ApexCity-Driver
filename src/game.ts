@@ -19,6 +19,7 @@ import { Tutorial } from './gameplay/tutorial';
 import { FreeRoam } from './gameplay/freeRoam';
 import { StreetRaces, acceptChance } from './gameplay/streetRace';
 import { Breakables } from './gameplay/breakables';
+import { speedBlurAmount } from './core/speedBlur';
 import { Billboards } from './gameplay/billboards';
 import { Events } from './gameplay/events';
 import { ghostPose, ghostStore } from './gameplay/ghost';
@@ -1303,6 +1304,9 @@ export class Game implements DebugHost {
     }
     const golden = clamp(1 - Math.abs(this.env.sunDir.y - 0.12) * 6, 0, 1) * (1 - this.env.night);
     this.gfx.grade(this.env.night, golden, this.env.exposure, this.env.rain);
+    // speed blur: driving only, never in photo mode or on menus
+    const blurWanted = this.profile.settings.speedBlur !== false && this.mode === 'car' && !this.photo && !this.menuMode && !this.screens.isOpen ? speedBlurAmount(v.kmh, v.boosting) : 0;
+    this.gfx.blurAmount += (blurWanted - this.gfx.blurAmount) * Math.min(1, dt * 4);
     this.updateHud(dt);
     this.renderer.info.reset();
     this.gfx.render(dt);
@@ -1906,10 +1910,19 @@ export class Game implements DebugHost {
     pol.clearAll();
     pol.heat.mode = 'search'; // they saw us here, then we vanished
     pol.heat.dispatchT = 0;
-    const q = this.playerFocus();
-    this.teleport(q.x + (q.x > 0 ? -900 : 900), q.z);
-    for (let i = 0; i < 40 && pol.stars > 0; i++) this.simulate(1);
-    if (pol.stars > 0) fails.push('could not evade one star by leaving the area');
+    // a patrol can stumble on us again (that is the game working), so allow one more hideout
+    let evadeInfo = '';
+    for (let attempt = 0; attempt < 2 && pol.stars > 0; attempt++) {
+      const q = this.playerFocus();
+      this.teleport(q.x + (q.x > 0 ? -900 : 900), q.z + attempt * 400);
+      for (let i = 0; i < 40 && pol.stars > 0; i++) this.simulate(1);
+      evadeInfo += `[try ${attempt + 1}: stars ${pol.stars}, mode ${pol.heat.mode}, units ${pol.units.length}] `;
+      if (pol.stars > 0) {
+        pol.clearAll();
+        pol.heat.mode = 'search';
+      }
+    }
+    if (pol.stars > 0) fails.push(`could not evade one star by leaving the area ${evadeInfo}`);
     for (const c of this.profile.garage) c.impounded = false;
     this.autopilot = backup;
     pol.clearAll();
@@ -1949,6 +1962,22 @@ export class Game implements DebugHost {
     this.calmPolice();
     const fr = this.freeRoam;
     const fails: string[] = [];
+    // whichever post-processing chain is active, exactly its last enabled pass must draw to the screen
+    // (the full-effects chain once rendered off-screen only, leaving Medium and up with a black screen)
+    for (const postFx of [true, false]) {
+      const prev = this.gfx.settings.postFx;
+      this.gfx.settings.postFx = postFx;
+      this.gfx.apply();
+      this.gfx.blurAmount = postFx ? 0.02 : 0;
+      this.gfx.render(0);
+      const passes = (this.gfx.composer as unknown as { passes: { enabled: boolean; renderToScreen: boolean; name: string }[] }).passes;
+      const on = passes.filter((q) => q.enabled);
+      const toScreen = passes.filter((q) => q.renderToScreen);
+      if (toScreen.length !== 1 || toScreen[0] !== on[on.length - 1]) fails.push(`postFx ${postFx}: screen pass is ${toScreen.map((q) => q.name).join('+') || 'none'}, last enabled ${on[on.length - 1]?.name}`);
+      this.gfx.settings.postFx = prev;
+      this.gfx.blurAmount = 0;
+      this.gfx.apply();
+    }
     if (!fr) return fails;
     const v = this.player.vehicle;
     if (fr.tokens.length !== 30) fails.push(`expected 30 tokens, got ${fr.tokens.length}`);

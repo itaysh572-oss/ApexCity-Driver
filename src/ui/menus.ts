@@ -177,6 +177,7 @@ export function openSettings(game: Game, back: () => void, tab: Tab = 'gameplay'
     body = `
       <div class="row"><span>Quality</span>${sel('graphics', s.graphics, [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']])}</div>
       <div class="row"><span>Traffic density</span>${rng('trafficDensity', s.trafficDensity ?? game.gfx.settings.trafficDensity, 0, 1.5, 0.1)}</div>
+      <div class="row"><span>Speed blur at high speed</span>${chk('speedBlur', s.speedBlur)}</div>
       <div class="row"><span>Show FPS</span>${chk('showFps', s.showFps)}</div>
       <div class="muted">Auto picks a level from your graphics card. Lower it if the game stutters.</div>`;
   } else if (tab === 'audio') {

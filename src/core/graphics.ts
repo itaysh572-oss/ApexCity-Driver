@@ -13,6 +13,7 @@ import {
   VignetteEffect,
 } from 'postprocessing';
 import * as THREE from 'three';
+import { SpeedBlurEffect } from './speedBlur';
 
 /** Rendering quality presets and the post-processing chain. */
 export type QualityPreset = 'low' | 'medium' | 'high' | 'ultra';
@@ -61,6 +62,10 @@ export class Graphics {
   private plainPass: EffectPass;
   private normalPass: NormalPass | null = null;
   private aoPass: EffectPass | null = null;
+  speedBlur = new SpeedBlurEffect();
+  private blurPass: EffectPass;
+  /** Wanted blur strength (0 = off); applied in render(). */
+  blurAmount = 0;
 
   constructor(
     public renderer: THREE.WebGLRenderer,
@@ -80,6 +85,9 @@ export class Graphics {
     const smaa = new SMAAEffect();
     this.effectPass = new EffectPass(camera, this.bloom, smaa, this.hue, this.bc, this.tone, this.vignette);
     this.plainPass = new EffectPass(camera, this.tone);
+    this.blurPass = new EffectPass(camera, this.speedBlur);
+    this.blurPass.enabled = false;
+    this.composer.addPass(this.blurPass);
     this.composer.addPass(this.effectPass);
     this.composer.addPass(this.plainPass);
     renderer.toneMapping = THREE.NoToneMapping;
@@ -192,7 +200,26 @@ export class Graphics {
 
   filter: 'none' | 'bw' | 'vivid' | 'vintage' | 'noir' = 'none';
 
+  /**
+   * The composer only marks the last pass *added* as the one that draws to the screen, but which
+   * pass is last depends on the settings (full effects vs the plain tone-map pass, optional blur).
+   * Without this the full-effects chain rendered into an off-screen buffer and the screen stayed black.
+   */
+  routeToScreen(): void {
+    const passes = (this.composer as unknown as { passes: { enabled: boolean; renderToScreen: boolean }[] }).passes;
+    let last = -1;
+    for (let i = 0; i < passes.length; i++) if (passes[i]!.enabled) last = i;
+    for (let i = 0; i < passes.length; i++) {
+      const want = i === last;
+      if (passes[i]!.renderToScreen !== want) passes[i]!.renderToScreen = want;
+    }
+  }
+
   render(dt: number): void {
+    const on = this.settings.postFx && this.blurAmount > 0.0005;
+    this.blurPass.enabled = on;
+    this.speedBlur.strength = on ? this.blurAmount : 0;
+    this.routeToScreen();
     this.composer.render(dt);
   }
 }

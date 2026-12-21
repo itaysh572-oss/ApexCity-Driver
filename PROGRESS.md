@@ -58,3 +58,4 @@ Times are Israel time (UTC+2), taken from the git commit times.
 - 2026-12-21 06:29 Career tab counts side jobs done and what they earned (saved; old saves default to zero, unit test).
 - 2026-12-21 06:31 Morning report sent as the thread's last reply. Cheering pedestrians (race crowds, a taxi passenger) now turn to face the player's car when it is within 40 m.
 - 2026-12-21 06:34 Rival races open with a YOU vs <RIVAL> title over the intro camera swing.
+- 2026-12-21 06:38 Street race check: the test bot's head start for the AI now counts from GO (the first version overlapped the 4 s countdown and did nothing). 10 of 10 isolated runs and 3 full e2e runs in a row passed.

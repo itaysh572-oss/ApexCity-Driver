@@ -2455,7 +2455,8 @@ export class Game implements DebugHost {
     this.autopilot = (dt) => {
       held += dt;
       const out = d.update(dt, this.player.vehicle);
-      return held < 4 ? { throttle: 0, brake: 1, steer: 0, handbrake: false, boost: false } : out;
+      // 4 s of countdown, then 3 s for the opponent to pull away
+      return held < 7 || this.race?.state === 'countdown' ? { throttle: 0, brake: 1, steer: 0, handbrake: false, boost: false } : out;
     };
     const trace: string[] = [];
     for (let i = 0; i < 25; i++) {

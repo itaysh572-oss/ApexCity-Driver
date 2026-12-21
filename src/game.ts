@@ -323,6 +323,30 @@ export class Game implements DebugHost {
     this.audio.setVolumes(s.masterVolume, s.musicVolume, s.sfxVolume);
   }
 
+  private ghostStage = 0;
+  /** The final GHOST race: three stages across the city, and the police join halfway. */
+  private updateGhostRun(): void {
+    const race = this.race;
+    if (!race || race.event.id !== 'rival-1' || race.state !== 'racing') {
+      if (!race) this.ghostStage = 0;
+      return;
+    }
+    const frac = race.racers[0]!.progress / (race.lapLength * race.laps);
+    const stage = Math.min(3, Math.floor(frac * 3) + 1);
+    if (stage !== this.ghostStage) {
+      this.ghostStage = stage;
+      const names = ['', 'STAGE 1: OLD TOWN', 'STAGE 2: THE SPIRE', 'STAGE 3: THE COAST'];
+      this.hud.center(names[stage]!, 2.5);
+    }
+    if (frac > 0.45 && this.police && this.police.stars === 0 && !this.ghostPoliceDone) {
+      this.ghostPoliceDone = true;
+      const p = this.playerFocus();
+      this.police.heat.set(3, p.x, p.z);
+      this.hud.toast('<b>Police scanner:</b> two racers heading for the coast. All units respond.', 4);
+    }
+  }
+  private ghostPoliceDone = false;
+
   /** Per-frame audio parameters from the player's car, the police and the game state. */
   private updateAudio(dt: number): void {
     const a = this.audio;
@@ -911,6 +935,7 @@ export class Game implements DebugHost {
       if (n === 5) this.acc = 0;
       for (const s of this.systems) s.update?.(dt);
       this.race?.update(dt);
+      this.updateGhostRun();
       this.apex?.update(dt);
       if (!this.menuMode) {
         this.tutorial?.update(dt);
@@ -1311,6 +1336,8 @@ export class Game implements DebugHost {
 
   beginRace(ev: RaceEvent, opts: ConstructorParameters<typeof RaceSession>[2] = {}): RaceSession | null {
     if (!this.city) return null;
+    this.ghostPoliceDone = false;
+    this.ghostStage = 0;
     // the UI refuses races while wanted; this covers debug/test starts
     this.police?.clearAll();
     this.police?.heat.clear();
@@ -1665,6 +1692,18 @@ export class Game implements DebugHost {
     if (!this.profile.garage.some((c) => c.id === r.carId)) fails.push('pink slip car not added to garage');
     if (!this.profile.apex.beaten.includes(10)) fails.push('rival #10 not marked beaten');
     this.screens.close();
+    // the GHOST finale: police join halfway
+    const ghost = RIVALS[9]!;
+    this.setHour(23);
+    const gr = this.beginRace(ghost.race, { rival: { name: ghost.name, carId: ghost.carId, color: ghost.color, level: ghost.level } });
+    if (gr) {
+      gr.state = 'racing';
+      gr.racers[0]!.progress = gr.lapLength * 0.5;
+      this.updateGhostRun();
+      if ((this.police?.stars ?? 0) < 3) fails.push('police did not join the GHOST race halfway');
+      this.endRace();
+      this.calmPolice();
+    }
     // restore a clean profile for later steps
     this.profile.apex = { beaten: [], crewWins: {}, notified: [], pinkSlips: [] };
     this.profile.garage = this.profile.garage.slice(0, before);

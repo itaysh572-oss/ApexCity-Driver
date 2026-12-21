@@ -236,7 +236,7 @@ export class RaceSession {
       const driver = new RouteDriver(this.points, skillForLevel(level, this.rng));
       driver.loop = this.laps > 1;
       driver.caution = 0.6;
-      driver.obstacles = () => [...g.trafficObstacleList(), ...this.racerObstacles(ent)];
+      driver.obstacles = () => [...g.trafficObstacleList(), ...this.racerObstacles(ent), ...(g.police?.obstacleList() ?? [])];
       driver.onHardStuck = (pt, nx) => {
         if (!g.isVisible(new THREE.Vector3(pt.x, pt.y, pt.z))) ent.vehicle.reset(new THREE.Vector3(pt.x, pt.y + 0.8, pt.z), Math.atan2(nx.x - pt.x, nx.z - pt.z));
       };

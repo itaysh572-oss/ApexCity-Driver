@@ -261,6 +261,8 @@ export class Props {
     const fenceMats: THREE.Matrix4[] = [];
     const fenceCols: THREE.Color[] = [];
     const mailMats: THREE.Matrix4[] = [];
+    const planterMats: THREE.Matrix4[] = [];
+    const binMats: THREE.Matrix4[] = [];
     for (const ex of extras) {
       switch (ex.kind) {
         case 'container':
@@ -307,6 +309,12 @@ export class Props {
         case 'mailbox':
           mailMats.push(mat(ex.x, ex.y, ex.z, ex.yaw));
           break;
+        case 'planter':
+          planterMats.push(mat(ex.x, ex.y, ex.z, ex.yaw + rng.range(-0.05, 0.05), rng.range(0.9, 1.1)));
+          break;
+        case 'bin':
+          binMats.push(mat(ex.x, ex.y, ex.z, ex.yaw));
+          break;
       }
     }
     const containerGeo = new THREE.BoxGeometry(2.44, 2.59, 12.2);
@@ -347,6 +355,17 @@ export class Props {
     const fence = new THREE.BoxGeometry(0.6, 1.0, 1);
     fence.translate(0, 0.5, 0);
     this.group.add(makeInstanced(fence, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 }), fenceMats, fenceCols));
+    const planter = new THREE.BoxGeometry(1.0, 0.6, 1.0);
+    planter.translate(0, 0.3, 0);
+    this.group.add(makeInstanced(planter, new THREE.MeshStandardMaterial({ color: 0x8c8880, roughness: 0.9 }), planterMats));
+    const shrub = leafCluster(rng, [
+      [0, 0.95, 0, 0.45],
+      [0.22, 0.85, 0.15, 0.32],
+      [-0.2, 0.88, -0.1, 0.34],
+    ]);
+    this.group.add(makeInstanced(shrub, new THREE.MeshStandardMaterial({ color: 0x4f7a3a, roughness: 0.85, flatShading: true, vertexColors: true }), planterMats));
+    const bin = mergeAll([new THREE.CylinderGeometry(0.28, 0.25, 0.85, 10).translate(0, 0.43, 0), new THREE.CylinderGeometry(0.31, 0.31, 0.06, 10).translate(0, 0.88, 0)]);
+    this.group.add(makeInstanced(bin, new THREE.MeshStandardMaterial({ color: 0x2f3a33, roughness: 0.6, metalness: 0.4 }), binMats));
     const mailbox = mergeAll([new THREE.BoxGeometry(0.08, 1.0, 0.08).translate(0, 0.5, 0), new THREE.BoxGeometry(0.28, 0.26, 0.5).translate(0, 1.1, 0)]);
     this.group.add(makeInstanced(mailbox, new THREE.MeshStandardMaterial({ color: 0x2b4b7a, roughness: 0.5, metalness: 0.3 }), mailMats));
   }

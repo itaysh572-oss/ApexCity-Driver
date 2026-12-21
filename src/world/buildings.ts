@@ -598,7 +598,7 @@ function shrink(q: { x: number; z: number }[], m: number) {
 const AWNING_COLORS = [0xb5342c, 0x2f6b4f, 0x24527a, 0xd9a527, 0x7a3b6e, 0xe8e0d0, 0x3a3a3a];
 
 export interface ExtraProp {
-  kind: 'container' | 'tank' | 'chimney' | 'antenna' | 'ac' | 'tree' | 'palm' | 'crane' | 'helipad' | 'bench' | 'fountain' | 'awning' | 'watertower' | 'fence' | 'mailbox';
+  kind: 'container' | 'tank' | 'chimney' | 'antenna' | 'ac' | 'tree' | 'palm' | 'crane' | 'helipad' | 'bench' | 'fountain' | 'awning' | 'watertower' | 'fence' | 'mailbox' | 'planter' | 'bin';
   /** awning / fence: width along the wall (m) */
   w?: number;
   x: number;
@@ -654,6 +654,25 @@ export function fillBlock(b: Block, bb: BuildingBuilder, extras: ExtraProp[]): v
 
   const shopTile = TILE.shop;
   if (d === 'downtown') {
+    // street furniture along the kerb: planters with shrubs and litter bins
+    for (let i = 0; i < 4; i++) {
+      const a = q[i]!;
+      const c2 = q[(i + 1) % 4]!;
+      const L = Math.hypot(c2.x - a.x, c2.z - a.z);
+      const ux = (c2.x - a.x) / L;
+      const uz = (c2.z - a.z) / L;
+      const bc = quadPoint(q, 0.5, 0.5);
+      let nx = -uz;
+      let nz = ux;
+      if (nx * (bc.x - a.x) + nz * (bc.z - a.z) < 0) {
+        nx = -nx;
+        nz = -nz;
+      }
+      for (let t = 9; t < L - 9; t += 13) {
+        const kind = (Math.round(t / 13) + i) % 3 === 2 ? 'bin' : 'planter';
+        extras.push({ kind, x: a.x + ux * t + nx * 0.8, z: a.z + uz * t + nz * 0.8, y: SLAB, yaw: Math.atan2(ux, uz), s: 1 });
+      }
+    }
     const tower = rng.chance(0.3);
     const n = tower ? 1 : rng.int(1, 2);
     const m = tower ? 1 : 2;

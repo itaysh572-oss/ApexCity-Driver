@@ -2455,9 +2455,10 @@ export class Game implements DebugHost {
     let held = 0;
     this.autopilot = (dt) => {
       held += dt;
-      const out = d.update(dt, this.player.vehicle);
-      // 4 s of countdown, then 3 s for the opponent to pull away
-      return held < 7 || this.race?.state === 'countdown' ? { throttle: 0, brake: 1, steer: 0, handbrake: false, boost: false } : out;
+      // 4 s of countdown, then 3 s for the opponent to pull away. The bot's driver is not run while held,
+      // or its no-progress recovery would teleport the player up the route.
+      if (held < 7 || this.race?.state === 'countdown') return { throttle: 0, brake: 1, steer: 0, handbrake: false, boost: false };
+      return d.update(dt, this.player.vehicle);
     };
     const trace: string[] = [];
     for (let i = 0; i < 25; i++) {

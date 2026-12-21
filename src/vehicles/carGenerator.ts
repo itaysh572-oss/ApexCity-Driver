@@ -39,8 +39,13 @@ export function paintMaterial(color: string, finish: PaintFinish = 'metallic'): 
   const key = color + finish;
   let m = paintCache.get(key);
   if (m) return m;
+  // near-white paint plus clearcoat reflecting a bright sky blooms into a glowing blob: keep it just off white
+  const col = new THREE.Color(color);
+  const hsl = { h: 0, s: 0, l: 0 };
+  col.getHSL(hsl);
+  if (hsl.l > 0.78) col.setHSL(hsl.h, hsl.s, 0.78);
   const base = {
-    color: new THREE.Color(color),
+    color: col,
     clearcoat: 1,
     clearcoatRoughness: 0.06,
     metalness: 0.55,
@@ -102,7 +107,7 @@ function extrude(points: [number, number][], width: number, bevel: number): THRE
     bevelEnabled: bevel > 0,
     bevelThickness: bevel,
     bevelSize: bevel * 0.8,
-    bevelSegments: 2,
+    bevelSegments: 3,
     steps: 1,
     curveSegments: 4,
   });
@@ -199,20 +204,52 @@ function buildTemplate(def: CarDef): Template {
   const wsLen = Math.min(gh * (wsRake[style] ?? 1), (zcf - zcr) * 0.45);
   const rwLen = Math.min(gh * (rwRake[style] ?? 1), (zcf - zcr) * 0.4);
 
-  // Lower body profile (front -> top -> rear -> bottom)
+  // Lower body profile (front -> top -> rear -> bottom). Vans and buses stay slab-sided; everything
+  // else gets a rounded nose, a crowned hood and rear deck, and soft corners, sampled from curves.
   const nose = Math.min(0.25, L * 0.06);
-  const lower: [number, number][] = [
-    [zf, bottom + 0.12],
-    [zf, noseY - 0.05],
-    [zf - nose, noseY],
-    [zcf + (style === 'van' || style === 'bus' ? 0 : 0.05), beltY],
-    [zcr, beltY],
-    [zr + nose * 0.6, tailY],
-    [zr, tailY - 0.08],
-    [zr, bottom + 0.1],
-    [zr + 0.25, bottom],
-    [zf - 0.25, bottom],
-  ];
+  const boxy = style === 'van' || style === 'bus';
+  let lower: [number, number][];
+  if (boxy) {
+    lower = [
+      [zf, bottom + 0.12],
+      [zf, noseY - 0.05],
+      [zf - nose, noseY],
+      [zcf, beltY],
+      [zcr, beltY],
+      [zr + nose * 0.6, tailY],
+      [zr, tailY - 0.08],
+      [zr, bottom + 0.1],
+      [zr + 0.25, bottom],
+      [zf - 0.25, bottom],
+    ];
+  } else {
+    const q = (a: [number, number], c: [number, number], b: [number, number], n: number, out: [number, number][], skipFirst = true) => {
+      for (let i = skipFirst ? 1 : 0; i <= n; i++) {
+        const t = i / n;
+        const u = 1 - t;
+        out.push([u * u * a[0] + 2 * u * t * c[0] + t * t * b[0], u * u * a[1] + 2 * u * t * c[1] + t * t * b[1]]);
+      }
+    };
+    const rf = Math.min(0.22, (noseY - bottom) * 0.45); // front corner radius
+    const rr = Math.min(0.2, (tailY - bottom) * 0.4);
+    const hoodStart: [number, number] = [zf - nose, noseY];
+    const hoodEnd: [number, number] = [zcf + 0.05, beltY];
+    const crown = Math.max(0.03, (beltY - noseY) * 0.3 + 0.03);
+    const deckStart: [number, number] = [zcr, beltY];
+    const deckEnd: [number, number] = [zr + nose * 0.6, tailY];
+    lower = [[zf - 0.06, bottom + 0.04]];
+    q([zf - 0.06, bottom + 0.04], [zf, bottom + 0.06], [zf, bottom + 0.16], 2, lower);
+    lower.push([zf, noseY - rf]);
+    q([zf, noseY - rf], [zf, noseY], hoodStart, 4, lower);
+    q(hoodStart, [(hoodStart[0] + hoodEnd[0]) / 2, (hoodStart[1] + hoodEnd[1]) / 2 + crown], hoodEnd, 6, lower);
+    lower.push(deckStart);
+    q(deckStart, [(deckStart[0] + deckEnd[0]) / 2, (deckStart[1] + deckEnd[1]) / 2 + crown * 0.8], deckEnd, 5, lower);
+    q(deckEnd, [zr, tailY], [zr, tailY - rr], 4, lower);
+    lower.push([zr, bottom + 0.16]);
+    q([zr, bottom + 0.16], [zr, bottom + 0.06], [zr + 0.08, bottom + 0.03], 2, lower);
+    lower.push([zr + 0.3, bottom]);
+    lower.push([zf - 0.3, bottom]);
+  }
   // Cabin (greenhouse) profile
   const cabin: [number, number][] = [
     [zcf, beltY - 0.02],
@@ -221,7 +258,7 @@ function buildTemplate(def: CarDef): Template {
     [zcr, beltY - 0.02],
   ];
 
-  const bevel = style === 'bus' || style === 'van' ? 0.05 : 0.07;
+  const bevel = style === 'bus' || style === 'van' ? 0.05 : 0.1;
   const bodyParts: THREE.BufferGeometry[] = [extrude(lower, W, bevel)];
   const trim: THREE.BufferGeometry[] = [];
   const chrome: THREE.BufferGeometry[] = [];

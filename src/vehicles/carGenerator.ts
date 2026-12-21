@@ -24,7 +24,7 @@ export interface CarVisual {
 
 const shared = {
   // tinted, see-through glass: the cabin (seats, wheel, dash) shows behind it
-  glass: new THREE.MeshStandardMaterial({ color: 0x0b1118, metalness: 0.9, roughness: 0.06, envMapIntensity: 1.4, transparent: true, opacity: 0.8, depthWrite: false }),
+  glass: new THREE.MeshStandardMaterial({ color: 0x0b1118, metalness: 0.9, roughness: 0.06, envMapIntensity: 1.4, transparent: true, opacity: 0.9, depthWrite: false }),
   tire: new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.92, metalness: 0 }),
   rim: new THREE.MeshStandardMaterial({ color: 0xd4d8de, metalness: 0.85, roughness: 0.32 }),
   rimDark: new THREE.MeshStandardMaterial({ color: 0x2a2c30, metalness: 0.9, roughness: 0.35 }),
@@ -457,6 +457,12 @@ function buildTemplate(def: CarDef): Template {
       if (big) bodyParts.push(box(0.03, 0.18, 0.4, sx * W * 0.475, wy + 0.02, zr + 0.25));
     }
   }
+  // Sports kit: a front splitter and side skirts between the wheels
+  const sporty = ['hot-hatch', 'sport', 'jdm', 'super', 'hyper', 'muscle', 'tuner', 'drift'].some((tg) => def.tags.includes(tg)) || !!B.flares;
+  if (sporty && style !== 'bus' && style !== 'van' && style !== 'truck') {
+    trim.push(box(W * 0.92, 0.035, 0.16, 0, bottom + 0.035, zf - FB + 0.06));
+    for (const sx of [1, -1]) trim.push(box(0.07, 0.1, (zf - zr) * 0.42, sx * (W / 2 - 0.01), bottom + 0.09, (zf + zr) / 2));
+  }
   if (B.scoop) {
     bodyParts.push(box(W * 0.32, 0.1, 0.6, 0, (noseY + beltY) / 2 + 0.04, (zf + zcf) / 2 - 0.05, 0.08));
     trim.push(box(W * 0.26, 0.06, 0.03, 0, (noseY + beltY) / 2 + 0.07, (zf + zcf) / 2 + 0.24));
@@ -506,16 +512,18 @@ function buildTemplate(def: CarDef): Template {
   tire.rotateZ(Math.PI / 2);
   const rimParts: THREE.BufferGeometry[] = [];
   // recessed barrel, five spokes standing proud of it, a polished lip on each face and a hub cap
-  const disc = new THREE.CylinderGeometry(r * 0.66, r * 0.66, wheelWidth * 0.72, 16, 1);
+  // sports cars run bigger rims with a thinner tyre sidewall
+  const rk = sporty ? 0.76 : 0.66;
+  const disc = new THREE.CylinderGeometry(r * rk, r * rk, wheelWidth * 0.72, 16, 1);
   disc.rotateZ(Math.PI / 2);
   rimParts.push(disc);
   for (let i = 0; i < 5; i++) {
-    const s = new THREE.BoxGeometry(wheelWidth * 1.0, r * 0.13, r * 1.22);
+    const s = new THREE.BoxGeometry(wheelWidth * 1.0, r * 0.13, r * rk * 1.85);
     s.rotateX((i / 5) * Math.PI);
     rimParts.push(s);
   }
   for (const sx of [1, -1]) {
-    const lip = new THREE.TorusGeometry(r * 0.665, r * 0.045, 5, 22);
+    const lip = new THREE.TorusGeometry(r * (rk + 0.005), r * 0.045, 5, 22);
     lip.rotateY(Math.PI / 2);
     lip.translate((sx * wheelWidth) / 2, 0, 0);
     rimParts.push(lip);

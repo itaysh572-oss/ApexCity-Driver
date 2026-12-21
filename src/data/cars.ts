@@ -119,7 +119,7 @@ export const CARS: CarDef[] = [
     drag: 0.42,
     steerMax: 0.6,
     sound: 'i4',
-    body: b({ style: 'hatch', length: 3.8, width: 1.7, height: 1.45, wheelRadius: 0.3, cabinFront: 0.33, cabinRear: 0.92, taper: 0.14, noseH: 0.52, tailH: 0.75, lightStyle: 'round' }),
+    body: b({ style: 'hatch', length: 3.85, width: 1.76, height: 1.39, wheelRadius: 0.3, cabinFront: 0.35, cabinRear: 0.9, taper: 0.2, noseH: 0.46, tailH: 0.68, flares: true, lightStyle: 'round' }),
     colors: ['#b8322c', '#e6e2d4', '#3d6fa3', '#5c7a3a', '#d9a23a'],
   },
   {

@@ -1669,12 +1669,17 @@ export class Game implements DebugHost {
     if (Math.abs(this.player.vehicle.speed) > 4) fails.push('car did not stop with the handbrake');
     this.enterExit();
     if (this.mode !== 'foot') fails.push('could not exit the car');
-    const start = this.character.position.clone();
-    this.input.override = { throttle: 0, brake: 0, steer: 0, handbrake: false, boost: false, moveX: 0, moveY: 1, lookBack: false };
-    this.simulate(3);
-    this.input.override = null;
-    const walked = this.character.position.distanceTo(start);
-    if (walked < 3) fails.push('character did not walk (moved ' + walked.toFixed(1) + ' m)');
+    // walk; if a wall or the car is in the way (the bot may have parked anywhere), try other directions
+    let walked = 0;
+    for (const [mx, my] of [[0, 1], [0, -1], [1, 0], [-1, 0]] as const) {
+      const start = this.character.position.clone();
+      this.input.override = { throttle: 0, brake: 0, steer: 0, handbrake: false, boost: false, moveX: mx, moveY: my, lookBack: false };
+      this.simulate(3);
+      this.input.override = null;
+      walked = Math.max(walked, this.character.position.distanceTo(start));
+      if (walked >= 3) break;
+    }
+    if (walked < 3) fails.push('character did not walk in any direction (moved ' + walked.toFixed(1) + ' m)');
     const car = this.traffic.cars.find((c) => !c.wrecked);
     if (car) {
       car.speed = 0;

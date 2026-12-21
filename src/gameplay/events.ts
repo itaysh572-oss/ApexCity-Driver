@@ -50,6 +50,12 @@ export function taxiTip(fare: number, damageTaken: number, scares: number): numb
   const t = fare * 0.4 * Math.max(0, 1 - damageTaken * 0.03) - scares * fare * 0.12;
   return Math.max(0, Math.round(t / 10) * 10);
 }
+/** Tip by passenger mood: a rushed rider pays up to 25% extra for time left over and ignores bumps; a nervous one doubles every scare. */
+export function taxiTipFor(mood: TaxiMood, fare: number, damageTaken: number, scares: number, timeLeftFrac: number): number {
+  if (mood === 'rushed') return Math.round((taxiTip(fare, damageTaken * 0.5, 0) * 0.5 + fare * 0.25 * Math.min(1, Math.max(0, timeLeftFrac) / 0.4)) / 10) * 10;
+  if (mood === 'nervous') return Math.round(taxiTip(fare, damageTaken, scares * 2) * 1.25 / 10) * 10;
+  return taxiTip(fare, damageTaken, scares);
+}
 /** Time allowed for a fare: generous, a passenger is not a race. */
 export function taxiTime(dist: number): number {
   return Math.round(40 + (dist * 1.5) / 14);
@@ -81,6 +87,8 @@ interface Active {
   scareCd?: number;
   fastT?: number;
   passenger?: Ped | null;
+  mood?: TaxiMood;
+  timeAllowed?: number;
   prevCar?: OwnedCar;
   dist?: number;
   footT?: number;
@@ -90,7 +98,20 @@ interface Active {
 
 const COURIER_FROM = ['Mira (Harbor Deli)', 'Old Kenji', 'Tess at the print shop', 'Pockets Pell'];
 const TAXI_FROM = ['Dispatch (Gold Line Cabs)', 'Dispatch (Night Owl Rides)'];
-const TAXI_RIDERS = ['a nurse going home', 'two tourists with a map', 'a chef running late', 'a nervous groom', 'a guy with a cello', 'a student with a lot of luggage'];
+export type TaxiMood = 'normal' | 'rushed' | 'nervous';
+const TAXI_RIDERS: [string, TaxiMood][] = [
+  ['a nurse going home', 'normal'],
+  ['two tourists with a map', 'normal'],
+  ['a guy with a cello', 'nervous'],
+  ['a grandmother with a cake', 'nervous'],
+  ['a chef running late for service', 'rushed'],
+  ['a groom who overslept', 'rushed'],
+];
+const MOOD_LINE: Record<TaxiMood, string> = {
+  normal: 'Smooth ride, big tip.',
+  rushed: "They're late: get there fast and the tip goes up. Bumps are forgiven.",
+  nervous: 'Nervous passenger: every scare counts double, but a gentle ride tips 50%.',
+};
 const TAXI_SCARED = ['Whoa! Easy!', 'I want to get there alive!', 'Is this a taxi or a rocket?', 'My coffee!', 'Please, slower!'];
 
 const VALET_FROM = ['Mr. Okonkwo (concierge)', 'Ilsa at the Harbor Grand', 'A very polite assistant'];
@@ -177,8 +198,9 @@ export class Events {
       const dest = this.pickPoint(pick, 600, 1400);
       if (!dest) return null;
       const d = Math.hypot(dest.x - pick.x, dest.z - pick.z);
-      o = { kind: k, from: this.rng.pick(TAXI_FROM), title: 'Taxi fare', text: `Pickup close to you: ${this.rng.pick(TAXI_RIDERS)}. Smooth ride, big tip.`, reward: taxiFare(d), expires: this.t + 25 };
-      this.pending = { target: pick, dest };
+      const [who, mood] = this.rng.pick(TAXI_RIDERS);
+      o = { kind: k, from: this.rng.pick(TAXI_FROM), title: 'Taxi fare', text: `Pickup close to you: ${who}. ${MOOD_LINE[mood]}`, reward: taxiFare(d), expires: this.t + 25 };
+      this.pending = { target: pick, dest, mood };
     } else {
       const city = g.city!.data;
       const start = nearestNode(city, p.x, p.z);
@@ -205,7 +227,7 @@ export class Events {
     g.audio.message();
     return o;
   }
-  private pending: { target: THREE.Vector3; dest?: THREE.Vector3; spotId?: number; car?: CarDef; rings?: THREE.Vector3[]; len?: number } | null = null;
+  private pending: { target: THREE.Vector3; mood?: TaxiMood; dest?: THREE.Vector3; spotId?: number; car?: CarDef; rings?: THREE.Vector3[]; len?: number } | null = null;
 
   /** E with an offer on the table. */
   accept(): void {
@@ -228,7 +250,7 @@ export class Events {
         passenger.state = 'cheer'; // waving the cab down
         passenger.stateTime = -1e6;
       }
-      this.active = { kind: 'taxi', deadline: this.t + 60 + d / 8, target: pd.target, dest: pd.dest, reward: o.reward, damage0: 0, phase: 'pickup', scares: 0, scareCd: 0, fastT: 0, passenger, label: 'Pick up the passenger' };
+      this.active = { kind: 'taxi', deadline: this.t + 60 + d / 8, target: pd.target, dest: pd.dest, reward: o.reward, damage0: 0, phase: 'pickup', scares: 0, scareCd: 0, fastT: 0, passenger, mood: pd.mood ?? 'normal', label: 'Pick up the passenger' };
     } else {
       this.active = { kind: 'rush', deadline: this.t + rushTime(pd.len ?? 1000), target: pd.target, reward: o.reward, damage0: 0, rings: pd.rings, ring: 0, label: 'Checkpoint rush' };
     }
@@ -302,7 +324,8 @@ export class Events {
           a.phase = 'ride';
           a.target = a.dest!;
           a.damage0 = v.damage;
-          a.deadline = this.t + taxiTime(Math.hypot(a.target.x - p.x, a.target.z - p.z));
+          a.timeAllowed = taxiTime(Math.hypot(a.target.x - p.x, a.target.z - p.z)) * (a.mood === 'rushed' ? 0.8 : 1);
+          a.deadline = this.t + a.timeAllowed;
           a.label = 'Drive your passenger';
           g.setWaypoint(a.target.x, a.target.z);
           g.hud.center('PASSENGER ON BOARD', 2, 'good');
@@ -315,14 +338,14 @@ export class Events {
         a.airT = v.wheelsOnGround === 0 ? (a.airT ?? 0) + dt : 0;
         const scared = dentNow > 1.5 || a.airT! > 0.5 || a.fastT! > 2.5;
         a.lastDamage = v.damage - a.damage0;
-        if (scared && a.scareCd! <= 0) {
+        if (scared && a.scareCd! <= 0 && !(a.mood === 'rushed' && a.fastT! > 2.5)) {
           a.scares!++;
           a.scareCd = 4;
           a.fastT = 0;
           g.hud.toast(`<b>Passenger:</b> ${this.rng.pick(TAXI_SCARED)}`, 2.5);
         }
         const taken = v.damage - a.damage0;
-        const tip = taxiTip(a.reward, taken, a.scares!);
+        const tip = taxiTipFor(a.mood ?? 'normal', a.reward, taken, a.scares!, left / (a.timeAllowed ?? left));
         line = `Drive your passenger: ${formatTime(left)} · fare ${formatMoney(a.reward)} + tip ${formatMoney(tip)}`;
         if (Math.hypot(a.target.x - p.x, a.target.z - p.z) < 15 && Math.abs(v.kmh) < 25) {
           return this.finish(true, tip > a.reward * 0.3 ? `"Best ride I've had all year." Tip ${formatMoney(tip)}.` : tip > 0 ? `"Thanks, I guess." Tip ${formatMoney(tip)}.` : '"Never again." No tip.', a.reward + tip);

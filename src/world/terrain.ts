@@ -157,15 +157,15 @@ export function natural(x: number, z: number): number {
 function terrainColor(x: number, z: number, h: number, c: THREE.Color): void {
   const n = fbm(x * 0.02, z * 0.02, 3, 5);
   if (z > BEACH_Z - 10 && h < 1) {
-    c.setRGB(0.76 + n * 0.08, 0.68 + n * 0.06, 0.5 + n * 0.05); // sand
+    c.setRGB(0.76 + n * 0.08, 0.68 + n * 0.06, 0.5 + n * 0.05, THREE.SRGBColorSpace); // sand
     if (h < -1.5) c.multiplyScalar(0.7);
     return;
   }
   if (h > 4) {
     const rock = smoothstep(60, 160, h + n * 40);
-    c.setRGB(0.25 + n * 0.1, 0.36 + n * 0.1, 0.18 + n * 0.05);
-    c.lerp(new THREE.Color(0.42, 0.38, 0.34), rock);
+    c.setRGB(0.25 + n * 0.1, 0.36 + n * 0.1, 0.18 + n * 0.05, THREE.SRGBColorSpace);
+    c.lerp(new THREE.Color().setRGB(0.42, 0.38, 0.34, THREE.SRGBColorSpace), rock);
     return;
   }
-  c.setRGB(0.27 + n * 0.08, 0.38 + n * 0.1, 0.2 + n * 0.05);
+  c.setRGB(0.27 + n * 0.08, 0.38 + n * 0.1, 0.2 + n * 0.05, THREE.SRGBColorSpace);
 }

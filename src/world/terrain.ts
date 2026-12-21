@@ -96,6 +96,7 @@ export class Terrain {
         const j0 = cj * per;
         const positions: number[] = [];
         const colors: number[] = [];
+        const uvs: number[] = [];
         const indices: number[] = [];
         let flat = true;
         for (let i = 0; i <= per; i++) {
@@ -107,6 +108,7 @@ export class Terrain {
             const h = this.heights[gi + gj * (N + 1)]!;
             if (Math.abs(h) > 0.01) flat = false;
             positions.push(x, h, z);
+            uvs.push(x / 6, z / 6);
             terrainColor(x, z, h, col);
             colors.push(col.r, col.g, col.b);
           }
@@ -123,6 +125,7 @@ export class Terrain {
         const g = new THREE.BufferGeometry();
         g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
         g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+        g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
         g.setIndex(indices);
         g.computeVertexNormals();
         const m = new THREE.Mesh(g, material);

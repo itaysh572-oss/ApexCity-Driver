@@ -61,7 +61,7 @@ export class City {
     onProgress?.(0.1, 'Terrain');
     // ---------- Terrain ----------
     this.terrain.createCollider(world);
-    const terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
+    const terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, map: groundDetailTexture() });
     this.terrainChunks = this.terrain.buildMeshes(16, terrainMat);
     for (const m of this.terrainChunks) this.group.add(m);
 
@@ -230,6 +230,52 @@ function pushSlab(sl: { pos: number[]; col: number[]; uv: number[]; idx: number[
     sl.uv.push(0, 0, 1, 0, 1, 0.05, 0, 0.05);
     sl.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
   }
+}
+
+/** Greyscale detail (tufts, speckles, soft patches) multiplied over the terrain's vertex colours,
+ * tiled every 6 m, so grass and sand aren't flat colour up close. Averages close to white. */
+function groundDetailTexture(): THREE.CanvasTexture {
+  const S = 256;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#eeeeee';
+  g.fillRect(0, 0, S, S);
+  let seed = 12345;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  // soft light and dark patches (wrap around the edges so the tile is seamless)
+  for (let k = 0; k < 40; k++) {
+    const x = rnd() * S;
+    const y = rnd() * S;
+    const r = 10 + rnd() * 40;
+    const v = rnd() < 0.5 ? 200 : 255;
+    for (const ox of [-S, 0, S]) {
+      for (const oy of [-S, 0, S]) {
+        const grd = g.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, r);
+        grd.addColorStop(0, `rgba(${v},${v},${v},0.35)`);
+        grd.addColorStop(1, `rgba(${v},${v},${v},0)`);
+        g.fillStyle = grd;
+        g.fillRect(x + ox - r, y + oy - r, r * 2, r * 2);
+      }
+    }
+  }
+  // tufts: short strokes, darker and lighter than the base
+  for (let k = 0; k < 2600; k++) {
+    const x = rnd() * S;
+    const y = rnd() * S;
+    const v = rnd() < 0.55 ? 170 + rnd() * 40 : 245 + rnd() * 10;
+    g.strokeStyle = `rgb(${v},${v},${v})`;
+    g.lineWidth = 1;
+    g.beginPath();
+    g.moveTo(x, y);
+    g.lineTo(x + (rnd() - 0.5) * 3, y - 2 - rnd() * 3);
+    g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
 }
 
 function sidewalkTexture(): THREE.CanvasTexture {

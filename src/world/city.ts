@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { BuildingBuilder, createBuildingMaterial, createFacadeAtlas, fillBlock, type BuildingUniforms, type ExtraProp } from './buildings';
 import { generateCity, type CityData } from './cityGen';
 import { buildStructures, type Structures } from './structures';
+import { Boats } from './boats';
 import { buildLandmarks, type Landmarks } from './landmarks';
 import { Props } from './props';
 import { buildRoadGeometries, canyonTrimesh, createRoadMaterial, type RoadUniforms } from './roads';
@@ -28,6 +29,7 @@ export class City {
   props!: Props;
   landmarks!: Landmarks;
   structures!: Structures;
+  boats!: Boats;
   roadUniforms: RoadUniforms = { uWet: { value: 0 }, uTime: { value: 0 } };
   buildingUniforms: BuildingUniforms = { uNight: { value: 0 }, uTime: { value: 0 }, uLitScale: { value: 1 } };
   roadMat!: THREE.MeshStandardMaterial;
@@ -143,6 +145,8 @@ export class City {
     this.landmarks = buildLandmarks(city, world, (x, z) => this.terrain.heightAt(x, z));
     this.structures = buildStructures(city, world, (x, z) => this.terrain.heightAt(x, z));
     this.group.add(this.structures.group);
+    this.boats = new Boats();
+    this.group.add(this.boats.group);
     this.group.add(this.landmarks.group);
     onProgress?.(0.9, 'Ocean');
   }
@@ -167,6 +171,7 @@ export class City {
     this.props.setNight(night);
     this.landmarks.update(t, night);
     this.structures.update(night);
+    this.boats.update(t);
   }
 }
 

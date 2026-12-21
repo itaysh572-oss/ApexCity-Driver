@@ -1938,10 +1938,11 @@ export class Game implements DebugHost {
     // a patrol can stumble on us again (that is the game working), so allow one more hideout
     let evadeInfo = '';
     for (let attempt = 0; attempt < 2 && pol.stars > 0; attempt++) {
-      const q = this.playerFocus();
       const ls = pol.heat.lastSeen;
-      // hide 900 m from where they last saw us
-      this.teleport(ls.x + (ls.x > q.x - 1 ? -900 : 900), ls.z + attempt * 300);
+      // hide in the corner of the city farthest from where they last saw us
+      const corners = [[-1050, -700], [1050, -700], [-1000, 650], [1000, 650]] as const;
+      const far = [...corners].sort((a, b) => Math.hypot(b[0] - ls.x, b[1] - ls.z) - Math.hypot(a[0] - ls.x, a[1] - ls.z))[attempt]!;
+      this.teleport(far[0], far[1]);
       let spotted = '';
       for (let i = 0; i < 40 && pol.stars > 0; i++) {
         this.simulate(1);
@@ -2285,6 +2286,10 @@ export class Game implements DebugHost {
     if (this.race) this.endRace(); // drivers stay in their cars during races
     if (this.mode !== 'car') this.boardCar(this.player);
     const v = this.player.vehicle;
+    // park: the driving bot would carry the player away from the crash
+    const botBackup = this.autopilot;
+    this.autopilot = () => ({ throttle: 0, brake: 1, steer: 0, handbrake: true, boost: false });
+    v.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
     let ped: ReturnType<PedestrianSystem['create']> | null = null;
     for (let i = 0; i < 15 && !ped; i++) {
       const c = this.traffic.cars.find((x) => !x.wrecked);
@@ -2302,6 +2307,7 @@ export class Game implements DebugHost {
         }
       }
     }
+    this.autopilot = botBackup;
     if (!ped) return [`no driver got out after 15 crashes (race ${!!this.race}, peds ${!!this.peds}, angry ${this.angryDrivers}, pending ${this.pendingAngry.length}, mode ${this.mode})`];
     // measure the walk with nothing else moving nearby (passing traffic makes peds dive out of the way)
     for (const c of [...this.traffic.cars]) if (!c.wrecked && Math.hypot(c.pos.x - ped.pos.x, c.pos.z - ped.pos.z) < 40) this.traffic.removeCar(c);
@@ -2315,6 +2321,7 @@ export class Game implements DebugHost {
     const d0 = Math.hypot(ped.pos.x - t.x, ped.pos.z - t.z);
     for (let i = 0; i < 40; i++) this.peds.update(0.1);
     const d1 = Math.hypot(ped.pos.x - t.x, ped.pos.z - t.z);
+    this.autopilot = botBackup;
     if (!(d1 < d0 - 2) && d1 > 3) fails.push(`angry driver did not come over (${d0.toFixed(1)} m to ${d1.toFixed(1)} m, ${ped.state})`);
     return fails;
   }
@@ -2436,7 +2443,14 @@ export class Game implements DebugHost {
     d.obstacles = () => [...this.trafficObstacleList(), ...race.racerObstacles(null)];
     d.onHardStuck = (pt, nx) => this.player.vehicle.reset(new THREE.Vector3(pt.x, pt.y + 0.8, pt.z), Math.atan2(nx.x - pt.x, nx.z - pt.z));
     const backup = this.autopilot;
-    this.autopilot = (dt) => d.update(dt, this.player.vehicle);
+    // the bot lets the opponent go first: two bots taking the same line side by side can pin each other,
+    // which tests the bot, not the street racer
+    let held = 0;
+    this.autopilot = (dt) => {
+      held += dt;
+      const out = d.update(dt, this.player.vehicle);
+      return held < 4 ? { throttle: 0, brake: 1, steer: 0, handbrake: false, boost: false } : out;
+    };
     const trace: string[] = [];
     for (let i = 0; i < 25; i++) {
       this.simulate(1);
@@ -2444,7 +2458,8 @@ export class Game implements DebugHost {
       const o = race.racers.find((r) => !r.isPlayer);
       if (o?.ent) {
         const t = o.ent.vehicle.body.translation();
-        trace.push(`${o.progress.toFixed(0)}m/${o.ent.vehicle.kmh.toFixed(0)}kmh/g${o.ent.vehicle.gear}@${t.x.toFixed(0)},${t.z.toFixed(0)}`);
+        const pp = this.playerFocus();
+        trace.push(`${o.progress.toFixed(0)}m/${o.ent.vehicle.kmh.toFixed(0)}kmh/g${o.ent.vehicle.gear}/want${((o.driver?.targetSpeed ?? 0) * 3.6).toFixed(0)}@${t.x.toFixed(0)},${t.z.toFixed(0)} p${Math.round(Math.hypot(pp.x - t.x, pp.z - t.z))}`);
       }
     }
     this.autopilot = backup;

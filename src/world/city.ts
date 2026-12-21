@@ -195,6 +195,31 @@ function pushSlab(sl: { pos: number[]; col: number[]; uv: number[]; idx: number[
     sl.uv.push(p.x * 0.25, p.z * 0.25);
   }
   sl.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  // kerb stones: a lighter 35 cm band along the edge, just above the slab top
+  {
+    const cx = P.reduce((s2, p) => s2 + p.x, 0) / P.length;
+    const cz = P.reduce((s2, p) => s2 + p.z, 0) / P.length;
+    const inner = P.map((p) => {
+      const dx = cx - p.x;
+      const dz = cz - p.z;
+      const d = Math.hypot(dx, dz) || 1;
+      const k = Math.min(0.5, 0.35 * Math.SQRT2) / d;
+      return { x: p.x + dx * k, z: p.z + dz * k };
+    });
+    _slabCol.setRGB(0.8, 0.79, 0.76, THREE.SRGBColorSpace);
+    for (let i = 0; i < P.length; i++) {
+      const a = P[i]!;
+      const b = P[(i + 1) % P.length]!;
+      const ia = inner[i]!;
+      const ib = inner[(i + 1) % P.length]!;
+      base = sl.pos.length / 3;
+      sl.pos.push(a.x, h + 0.006, a.z, b.x, h + 0.006, b.z, ib.x, h + 0.006, ib.z, ia.x, h + 0.006, ia.z);
+      for (let k = 0; k < 4; k++) sl.col.push(_slabCol.r, _slabCol.g, _slabCol.b);
+      const L = Math.hypot(b.x - a.x, b.z - a.z);
+      sl.uv.push(0, 0, L * 0.5, 0, L * 0.5, 0.08, 0, 0.08);
+      sl.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
+  }
   // curb sides
   for (let i = 0; i < P.length; i++) {
     const a = P[i]!;

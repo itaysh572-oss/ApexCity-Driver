@@ -34,3 +34,5 @@ Times are Israel time (UTC+2), taken from the git commit times.
 - 2026-12-21 05:00 M3 finished: dents (a hard hit pushes the body panels in where the car was heading, at most 30 cm, on the car's own copy of the body geometry; a repair restores it; e2e checks both) and screen-space ambient occlusion on the Ultra preset (normal pass + SSAO at half resolution).
 - 2026-12-21 05:25 Performance: dynamic resolution on Auto quality (shown in the FPS overlay), HUD writes to the DOM only on change. Screenshots now show the game after the tutorial with the clock and district current.
 
+- 2026-12-21 05:50 Four new fictional cars (32 in total): Nordvik Fjell R (C, AWD rally hatch), Ironhide Mule SS (C, V8 pickup), Kurogane Raijin RS (A, AWD coupe), Vortex Fulmine E (S, electric). All pass the physics tests (settle, drive straight, 0-100). Car bodies get a tapered nose and tail.
+

@@ -9,7 +9,7 @@ Built with TypeScript, Three.js and Rapier physics. Everything (cars, city, soun
 
 ## What's in it
 - A seeded 2.6 x 2.6 km coastal city with 7 districts, a ring expressway, a mountain canyon road, traffic lights, day/night and weather.
-- Realistic raycast car physics (combined-slip tyres, gears, clutch, LSD, ABS/TC presets) and 28 fictional cars from D to X class.
+- Realistic raycast car physics (combined-slip tyres, gears, clutch, LSD, ABS/TC presets) and 32 fictional cars from D to X class.
 - Traffic and pedestrians that react to you; get out and walk, carjack or break into cars.
 - 14 race events (sprint, circuit, drag, drift, touge, highway, time trial), street challenges (flash your lights with H), night meetups.
 - The Apex List: 10 rivals with crews, phone messages, pink slips and a three-stage GHOST finale.

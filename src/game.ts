@@ -211,6 +211,13 @@ export class Game implements DebugHost {
     const preset: QualityPreset = (this.params.get('quality') as QualityPreset) || (q === 'auto' ? autoPreset(this.renderer) : q);
     this.gfx = new Graphics(this.renderer, this.scene, this.camera, preset);
     this.gfx.dynamic = q === 'auto' && !this.params.has('test') && !this.params.has('quality');
+    if (this.params.has('fx')) {
+      // full effects on top of whatever preset (used for screenshots on software rendering); ?fx=0.75 sets the resolution scale
+      this.gfx.settings.postFx = true;
+      this.gfx.settings.bloom = true;
+      this.gfx.settings.resolutionScale = Number(this.params.get('fx')) || 0.6;
+      this.gfx.apply();
+    }
 
     let spawn: { pos: THREE.Vector3; yaw: number };
     if (this.params.get('map') === 'test') {

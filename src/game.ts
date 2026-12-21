@@ -1790,7 +1790,10 @@ export class Game implements DebugHost {
     this.autopilotBackup = this.autopilot;
     this.autopilot = () => ({ throttle: 0, brake: 0, steer: 0, handbrake: true, boost: false });
     this.simulate(4);
-    if (Math.abs(this.player.vehicle.speed) > 4) fails.push('car did not stop with the handbrake');
+    if (Math.abs(this.player.vehicle.speed) > 4) {
+      const pp = this.player.vehicle.body.translation();
+      fails.push(`car did not stop with the handbrake (${this.player.vehicle.kmh.toFixed(0)} km/h at ${pp.x.toFixed(0)},${pp.y.toFixed(1)},${pp.z.toFixed(0)})`);
+    }
     this.enterExit();
     if (this.mode !== 'foot') fails.push('could not exit the car');
     // walk; if a wall or the car is in the way (the bot may have parked anywhere), try other directions

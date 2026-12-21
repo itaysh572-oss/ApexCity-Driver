@@ -61,3 +61,4 @@ Times are Israel time (UTC+2), taken from the git commit times.
 - 2026-12-21 06:38 Street race check: the test bot's head start for the AI now counts from GO (the first version overlapped the 4 s countdown and did nothing). 10 of 10 isolated runs and 3 full e2e runs in a row passed.
 - 2026-12-21 06:44 Beaten rivals leave a mark: an APEX tag spray-painted on the road at their start line (built from the save, so it is there after reloads). e2e checks the tag appears after the pink slip.
 - 2026-12-21 06:47 Phone Career tab: a Trophies list of every Apex rival beaten and whether the pink slip or the cash was taken.
+- 2026-12-21 06:54 Final full 60 s regression with full effects passed; all report screenshots refreshed and checked (street, HUD at night, race start, dealer, map, phone, police, stunt).

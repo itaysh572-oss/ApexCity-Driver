@@ -96,7 +96,7 @@ export class City {
       if (!bb) builders.set(key, (bb = new BuildingBuilder()));
       let sl = slabs.get(key);
       if (!sl) slabs.set(key, (sl = { pos: [], col: [], uv: [], idx: [] }));
-      const color = b.kind === 'park' ? [0.36, 0.55, 0.3] : b.kind === 'plaza' ? [0.85, 0.74, 0.6] : b.kind === 'lot' ? [0.45, 0.45, 0.46] : [0.82, 0.8, 0.76];
+      const color = b.kind === 'park' ? [0.36, 0.55, 0.3] : b.kind === 'plaza' ? [0.85, 0.74, 0.6] : b.kind === 'lot' ? [0.45, 0.45, 0.46] : [0.68, 0.66, 0.63];
       pushSlab(sl, b.poly, 0.15, color);
       // slab collider (convex hull)
       const pts: number[] = [];

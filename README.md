@@ -8,15 +8,15 @@ Built with TypeScript, Three.js and Rapier physics. Everything (cars, city, soun
 - Locally: `npm install` then `npm run dev` and open the printed URL (Chrome or Edge).
 
 ## What's in it
-- A seeded 2.6 x 2.6 km coastal city with 7 districts, a ring expressway, a mountain canyon road, traffic lights, day/night and weather.
+- A seeded 2.6 x 2.6 km coastal city with 7 districts, a ring expressway, a mountain canyon road with a tunnel and a bridge, a roundabout, traffic lights, a harbor with ships, an ocean with swell and surf, day/night and weather.
 - Realistic raycast car physics (combined-slip tyres, gears, clutch, LSD, ABS/TC presets) and 32 fictional cars from D to X class.
 - Traffic and pedestrians that react to you; get out and walk, carjack or break into cars.
 - 16 race events (sprint, circuit, drag, drift, touge, highway, time trial), street challenges (flash your lights with H), night meetups.
-- The Apex List: 10 rivals with crews, phone messages, pink slips and a three-stage GHOST finale.
+- The Apex List: 10 rivals with crews who cruise the city, phone messages, pink slips, a trophy list, APEX tags painted at beaten rivals' start lines and a three-stage GHOST finale.
 - Dealership, garages, tuning shop with physics-changing upgrades, spray shop, chop shop, autosave and save export/import.
 - Police with heat stars, pursuits, roadblocks, spike strips, a helicopter, busted and impound.
 - Synthesised engine/tyre/siren audio and a procedural three-station radio.
-- Side jobs texted to your phone: courier runs, hot cars for the chop shop, checkpoint rushes, taxi fares (smooth driving earns a tip) and valet deliveries of a client's car (dents cost you).
+- Side jobs texted to your phone: courier runs, hot cars for the chop shop, checkpoint rushes, taxi fares (rushed and nervous passengers tip differently) and valet deliveries of a client's car (dents cost you), each rated 1 to 3 stars.
 - Near-miss combos, 30 hidden Apex Tokens, speed cameras, stunt jumps, breakable street lights and billboards, slipstream, ghost cars in time trials, tyre smoke and skid marks.
 - Graphics presets Low to Ultra (bloom, SMAA, SSAO on Ultra, gentle speed blur you can switch off), with dynamic resolution on Auto.
 

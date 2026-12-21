@@ -95,3 +95,4 @@ Times are Israel time (UTC+2), taken from the git commit times.
 - 2026-12-21 10:39 Sportier cars: sports and hot-hatch cars get a front splitter, side skirts and bigger rims with a thinner tyre sidewall; the starter hatch is lower (1.39 m), wider (1.76 m), with a lower nose and tail, more tumblehome and wheel-arch flares; tinted glass a little darker. A hatch roof spoiler was tried and dropped, because it read as a shelf.
 - 2026-12-21 10:42 Starter hatch: the cabin now runs to the tail (cabinRear 0.97), so the rear window starts at the top of the tailgate; before, a flat deck behind the cabin made it read as a pickup from the chase camera.
 - 2026-12-21 10:44 The other three hatchbacks get the same fix (cabin to the tail).
+- 2026-12-21 10:46 Final check of the morning: full 60 s bot run passed, 68 unit tests pass, build clean, repo pushed to main and the branch.

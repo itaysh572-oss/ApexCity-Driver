@@ -452,8 +452,8 @@ export class BuildingBuilder {
   }
 
   /** A plain band (cornice, ledge, parapet) around a footprint, pushed out by `out` metres. No collider. */
-  ledge(poly: { x: number; z: number }[], y: number, h: number, out: number, seed: number): void {
-    this.prism(grow(poly, out), y, y + h, TILE.roof, TILE.roof, seed, 0, 50, 50, false);
+  ledge(poly: { x: number; z: number }[], y: number, h: number, out: number, seed: number, tile: number = TILE.concrete): void {
+    this.prism(grow(poly, out), y, y + h, tile, TILE.roof, seed, 0, 50, 50, false);
   }
 
   /** Four-sided pyramid roof (tower crowns, pavilions). */
@@ -790,14 +790,14 @@ export function fillBlock(b: Block, bb: BuildingBuilder, extras: ExtraProp[]): v
             const c1 = { x: st.mx + ux * bw / 2, z: st.mz + uz * bw / 2 };
             const out = 1.1;
             const slab = [c0, c1, { x: c1.x + st.nx * out, z: c1.z + st.nz * out }, { x: c0.x + st.nx * out, z: c0.z + st.nz * out }];
-            bb.prism(slab, by, by + 0.16, TILE.roof, TILE.roof, seed, 0, 50, 50, false);
+            bb.prism(slab, by, by + 0.16, TILE.concrete, TILE.concrete, seed, 0, 50, 50, false);
             const rail = [
               { x: c0.x + st.nx * (out - 0.06), z: c0.z + st.nz * (out - 0.06) },
               { x: c1.x + st.nx * (out - 0.06), z: c1.z + st.nz * (out - 0.06) },
               { x: c1.x + st.nx * out, z: c1.z + st.nz * out },
               { x: c0.x + st.nx * out, z: c0.z + st.nz * out },
             ];
-            bb.prism(rail, by + 0.16, by + 1.0, TILE.roof, TILE.roof, seed + 7, 0, 50, 50, false);
+            bb.prism(rail, by + 0.16, by + 1.0, TILE.concrete, TILE.concrete, seed + 7, 0, 50, 50, false);
           }
         }
         if (d === 'oldtown' && rng.chance(0.7)) bb.gable(fp, top, rng.range(1.8, 3), seed);

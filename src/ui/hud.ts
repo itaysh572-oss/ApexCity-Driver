@@ -77,28 +77,47 @@ export class Hud {
     }
   }
 
+  private lastStats = '';
   setStats(cash: number, repLevel: number, repProgress: number): void {
+    const key = `${cash}|${repLevel}|${(repProgress * 100).toFixed(0)}`;
+    if (key === this.lastStats) return;
+    this.lastStats = key;
     this.cashEl.textContent = formatMoney(cash);
     this.repEl.innerHTML = `REP ${repLevel}<span class="bar"><i style="width:${(repProgress * 100).toFixed(0)}%"></i></span>`;
   }
 
+  private lastHeat = '';
   setHeat(stars: number, flashing: boolean): void {
+    const key = `${stars}|${flashing}`;
+    if (key === this.lastHeat) return;
+    this.lastHeat = key;
     let s = '';
     for (let i = 0; i < 5; i++) s += `<span class="${i < stars ? 'on' : ''} ${flashing && i < stars ? 'flash' : ''}">★</span>`;
     this.starsEl.innerHTML = stars > 0 ? s : '';
   }
 
+  private lastObjective: string | null = null;
+  private lastRace: string | null = null;
+  private lastPrompt: string | null = null;
+  private lastCombo: string | null = null;
+
   setObjective(text: string): void {
+    if (text === this.lastObjective) return;
+    this.lastObjective = text;
     this.objectiveEl.innerHTML = text;
     this.objectiveEl.style.display = text ? 'block' : 'none';
   }
 
   setRace(html: string): void {
+    if (html === this.lastRace) return;
+    this.lastRace = html;
     this.raceEl.innerHTML = html;
     this.raceEl.style.display = html ? 'block' : 'none';
   }
 
   setPrompt(text: string): void {
+    if (text === this.lastPrompt) return;
+    this.lastPrompt = text;
     this.promptEl.innerHTML = text;
     this.promptEl.style.display = text ? 'block' : 'none';
   }
@@ -114,6 +133,8 @@ export class Hud {
   }
 
   setCombo(text: string): void {
+    if (text === this.lastCombo) return;
+    this.lastCombo = text;
     this.comboEl.innerHTML = text;
     this.comboEl.style.opacity = text ? '1' : '0';
   }

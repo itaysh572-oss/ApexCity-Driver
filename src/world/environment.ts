@@ -167,11 +167,11 @@ export class Environment {
     this.sun.position.copy(focus).addScaledVector(this.sunDir, 300);
     this.sun.target.position.copy(focus);
     this.sun.castShadow = sunVisible > 0.05;
-    this.moonLight.intensity = this.night * 0.35 * (1 - this.cloud * 0.6);
+    this.moonLight.intensity = this.night * 0.5 * (1 - this.cloud * 0.6);
     this.moonLight.position.copy(focus).add(new THREE.Vector3(-150, 300, 100));
     this.moonLight.target = this.sun.target;
-    this.hemi.intensity = lerp(0.16, 0.55, 1 - this.night) * (1 - this.cloud * 0.25) + this.cloud * 0.2 * (1 - this.night);
-    this.hemi.color.setHSL(0.58, 0.5, lerp(0.35, 0.8, 1 - this.night));
+    this.hemi.intensity = lerp(0.24, 0.55, 1 - this.night) * (1 - this.cloud * 0.25) + this.cloud * 0.2 * (1 - this.night);
+    this.hemi.color.setHSL(0.6, 0.45, lerp(0.42, 0.8, 1 - this.night));
     this.hemi.groundColor.setHSL(0.1, 0.25, lerp(0.05, 0.3, 1 - this.night));
 
     // Fog colour follows the horizon tint

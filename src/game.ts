@@ -1371,6 +1371,13 @@ export class Game implements DebugHost {
       }
       if (this.police.heli) out.push({ x: this.police.heli.position.x, z: this.police.heli.position.z, color: '#ff2b4a', shape: 'tri', size: 8 });
     }
+    if (this.traffic && !this.race) {
+      for (const c of this.traffic.cars) {
+        if (c.crew === undefined || c.wrecked) continue;
+        const rv = RIVALS.find((r) => r.rank === c.crew);
+        out.push({ x: c.pos.x, z: c.pos.z, color: rv?.color ?? '#ff8a1a', shape: 'tri', size: 8 });
+      }
+    }
     const rb = this.race ? null : this.apex?.blip();
     if (rb) out.push({ x: rb.x, z: rb.z, color: '#ff8a1a', shape: 'star', size: 11, flash: true });
     if (!this.race) for (const m of this.raceMarkers) if (this.raceAvailable(m.ev)) out.push({ x: m.x, z: m.z, color: '#d24bff', shape: 'flag', size: 7 });
@@ -2101,6 +2108,39 @@ export class Game implements DebugHost {
     return fails;
   }
   lastEventsInfo = '';
+
+  /** e2e: a crew cruiser of the current challenger can be raced, and a win counts toward the challenge. */
+  testCrew(): string[] {
+    const fails: string[] = [];
+    const sr = this.streetRaces;
+    if (!sr || !this.traffic) return fails;
+    this.calmPolice();
+    const apexBefore = structuredClone(this.profile.apex);
+    this.profile.apex = { beaten: [], crewWins: {}, notified: [], pinkSlips: [] };
+    const r = RIVALS[0]!;
+    let car = null;
+    for (let i = 0; i < 6 && !car; i++) car = sr.spawnCrew(r);
+    if (!car) return ['no crew cruiser could be placed'];
+    if (!this.blips().some((b) => b.shape === 'tri' && b.color === r.color)) fails.push('crew cruiser has no map blip');
+    (sr as unknown as { cooldown: number }).cooldown = 0;
+    if (!sr.challenge(car) || !this.race) fails.push('crew cruiser race did not start');
+    else {
+      const race = this.race;
+      if (!race.event.id.startsWith(`crew-${r.rank}-`)) fails.push(`unexpected event id ${race.event.id}`);
+      const opp = race.racers.find((x) => !x.isPlayer);
+      if (opp?.name !== car.crewName) fails.push('opponent is not the crew driver');
+      race.state = 'racing';
+      race.racers[0]!.finishTime = 30;
+      if (opp) opp.finishTime = 40;
+      race.update(0.01);
+      if (race.result) this.applyRaceRewards(race.result);
+      if ((this.profile.apex.crewWins[r.rank] ?? 0) !== 1) fails.push('crew win was not counted');
+      this.endRace();
+    }
+    this.profile.apex = apexBefore;
+    this.calmPolice();
+    return fails;
+  }
 
   /** e2e: wrecking a car next to the player can bring its driver over, shouting. */
   testAngry(): string[] {

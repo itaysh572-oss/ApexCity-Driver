@@ -49,6 +49,9 @@ export interface TrafficCar {
   aggressive: boolean; // chases the player briefly after being hit
   chaseTime: number;
   angryAt?: THREE.Vector3;
+  /** Apex rival rank whose crew this car belongs to (crew cruisers in free roam). */
+  crew?: number;
+  crewName?: string;
   color: string;
 }
 
@@ -169,7 +172,7 @@ export class TrafficSystem {
   }
 
   /** Try to spawn a car on a random lane at distance [minD, maxD] from the player. */
-  spawnNear(minD: number, maxD: number, avoidView = true): TrafficCar | null {
+  spawnNear(minD: number, maxD: number, avoidView = true, def?: CarDef, color?: string): TrafficCar | null {
     const city = this.host.city;
     const p = this.host.playerPos();
     for (let attempt = 0; attempt < 12; attempt++) {
@@ -187,7 +190,7 @@ export class TrafficSystem {
       if (avoidView && this.inView(a.x, a.y, a.z) && d < 220) continue;
       // keep spacing
       if (this.cars.some((c) => (c.pos.x - a.x) ** 2 + (c.pos.z - a.z) ** 2 < 144)) continue;
-      return this.createCar(e, from, lane, path, idx);
+      return this.createCar(e, from, lane, path, idx, def, color);
     }
     return null;
   }
@@ -198,9 +201,9 @@ export class TrafficSystem {
     return v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1;
   }
 
-  createCar(e: RoadEdge, from: number, lane: number, path: P3[], idx: number, def?: CarDef): TrafficCar {
+  createCar(e: RoadEdge, from: number, lane: number, path: P3[], idx: number, def?: CarDef, paint?: string): TrafficCar {
     const d = def ?? this.pickDef(path[idx]!.x, path[idx]!.z);
-    const color = this.rng.pick(d.colors);
+    const color = paint ?? this.rng.pick(d.colors);
     const visual = this.acquireVisual(d, color);
     const a = path[idx]!;
     const b = path[idx + 1]!;

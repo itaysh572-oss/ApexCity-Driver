@@ -1,6 +1,9 @@
 import type { Game } from '../game';
 import type { TrafficCar } from '../ai/traffic';
 import type { RaceEvent } from '../data/races';
+import { RIVALS, type Rival } from '../data/rivals';
+import { getCar } from '../data/cars';
+import { challenger, rivalState } from './apex';
 import { RACER_NAMES } from '../data/races';
 import { BALANCE } from '../data/balance';
 import { nearestNode } from '../ai/pathfinding';
@@ -47,14 +50,36 @@ export class StreetRaces {
       // same direction, roughly side by side
       const same = (Math.sin(c.yaw) * lv.x + Math.cos(c.yaw) * lv.z) / sp;
       if (same < 0.8) continue;
-      if (acceptChance(c.def.tags, g.env.night) <= 0) continue;
+      if (c.crew === undefined && acceptChance(c.def.tags, g.env.night) <= 0) continue;
       return c;
     }
     return null;
   }
 
+  private crewT = 0;
+  /** The current challenger's crew sends a car out to cruise near the player now and then. */
   update(dt: number): void {
     this.cooldown -= dt;
+    const g = this.game;
+    if (!g.traffic || g.race || g.mode !== 'car' || (g.police?.stars ?? 0) > 0 || !g.profile.tutorial.done) return;
+    const r = challenger(g.profile);
+    if (!r || rivalState(g.profile, r) !== 'crew') return;
+    if (g.traffic.cars.some((c) => c.crew !== undefined)) return;
+    this.crewT += dt;
+    if (this.crewT < 100) return;
+    this.crewT = 0;
+    this.spawnCrew(r);
+  }
+
+  /** A car of the rival's crew, painted in the crew colour, somewhere out of sight nearby. */
+  spawnCrew(r: Rival): TrafficCar | null {
+    const g = this.game;
+    const c = g.traffic?.spawnNear(150, 320, true, getCar(r.carId), r.color) ?? null;
+    if (!c) return null;
+    c.crew = r.rank;
+    c.crewName = `${this.rng.pick(RACER_NAMES)}`;
+    g.hud.toast(`<b>${escapeHtml(r.crew)}</b> (${escapeHtml(r.name)}'s crew) are cruising nearby, marked on the map. Pull alongside and flash your lights (<kbd>H</kbd>) to race them.`, 6);
+    return c;
   }
 
   /** H pressed: try to challenge the car alongside. Returns true if a challenge happened. */
@@ -63,7 +88,7 @@ export class StreetRaces {
     const c = force ?? this.candidate();
     if (!c || this.cooldown > 0) return false;
     this.cooldown = 3;
-    if (!force && this.rng.next() > acceptChance(c.def.tags, g.env.night)) {
+    if (!force && c.crew === undefined && this.rng.next() > acceptChance(c.def.tags, g.env.night)) {
       this.declined.add(c.id);
       g.hud.toast(this.rng.pick(['They ignore you.', 'The driver shakes their head.', '"Not tonight."', 'They speed off.']));
       return true;
@@ -80,15 +105,16 @@ export class StreetRaces {
       }
     }
     const start = city.nodes[nearestNode(city, c.pos.x, c.pos.z)]!;
-    const level = Math.max(1, Math.min(9, Math.round(2 + this.rng.range(0, 4) + g.env.night * 2)));
+    const crewRival = c.crew !== undefined ? RIVALS.find((r) => r.rank === c.crew) : undefined;
+    const level = crewRival ? Math.max(1, crewRival.level - 1) : Math.max(1, Math.min(9, Math.round(2 + this.rng.range(0, 4) + g.env.night * 2)));
     const bet = Math.min(BALANCE.streetBetDefault * (1 + Math.floor(level / 3)), Math.max(0, g.profile.cash));
-    const ev: RaceEvent = { id: `street-${++this.count}`, name: 'Street Race', type: 'sprint', via: [[start.x, start.z], [dest.x, dest.z]], opponents: 1, level: [level, level], minRep: 0, payoutMult: 0.5 };
+    const ev: RaceEvent = { id: crewRival ? `crew-${crewRival.rank}-${++this.count}` : `street-${++this.count}`, name: crewRival ? `${crewRival.crew} Street Race` : 'Street Race', type: 'sprint', via: [[start.x, start.z], [dest.x, dest.z]], opponents: 1, level: [level, level], minRep: 0, payoutMult: 0.5 };
     const color = '#' + c.visual.bodyMat.color.getHexString();
     const def = c.def;
-    const name = this.rng.pick(RACER_NAMES);
+    const name = c.crewName ?? this.rng.pick(RACER_NAMES);
     g.traffic!.removeCar(c);
     this.active = { bet, ev };
-    g.hud.toast(`<b>${escapeHtml(name)}</b> accepts! ${bet > 0 ? `Bet: ${formatMoney(bet)}` : 'For pride.'}`, 4);
+    g.hud.toast(crewRival ? `<b>${escapeHtml(name)}</b> of ${escapeHtml(crewRival.crew)}: "You want ${escapeHtml(crewRival.name)}? Get past me first." A win counts toward the challenge.` : `<b>${escapeHtml(name)}</b> accepts! ${bet > 0 ? `Bet: ${formatMoney(bet)}` : 'For pride.'}`, 5);
     g.beginRace(ev, { opponentCar: { def, color, level, name }, bet });
     return true;
   }

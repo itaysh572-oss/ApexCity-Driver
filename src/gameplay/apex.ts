@@ -40,7 +40,7 @@ export interface PhoneMessage {
 /** Call after any race win. Counts crew wins for the current challenger. */
 export function recordRaceWin(p: Profile, raceId: string): void {
   const r = challenger(p);
-  if (r && r.crewRaces.includes(raceId)) p.apex.crewWins[r.rank] = crewWins(p, r) + 1;
+  if (r && (r.crewRaces.includes(raceId) || raceId.startsWith(`crew-${r.rank}-`))) p.apex.crewWins[r.rank] = crewWins(p, r) + 1;
 }
 
 /** Messages that should arrive now (challenge unlocked). Marks them as sent. */

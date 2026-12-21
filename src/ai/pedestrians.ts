@@ -11,7 +11,7 @@ import type { TrafficLights } from './trafficLights';
  * dodge speeding cars, get knocked over (non-gory tumble, then get up and limp off angrily), react to
  * horns, cheer at races and film drifts on their phones.
  */
-export type PedState = 'walk' | 'wait' | 'cross' | 'idle' | 'flee' | 'dive' | 'tumble' | 'down' | 'getup' | 'cheer' | 'film' | 'sit';
+export type PedState = 'walk' | 'wait' | 'cross' | 'idle' | 'flee' | 'dive' | 'tumble' | 'down' | 'getup' | 'cheer' | 'film' | 'sit' | 'angry';
 
 export interface Ped {
   id: number;
@@ -345,6 +345,25 @@ export class PedestrianSystem {
           p.stateTime = 0;
         }
         break;
+      case 'angry': {
+        // a driver whose car the player just wrecked: storms over, shouts, then gives up
+        if (p.stateTime < 0) break; // still climbing out
+        const dx = pp.x - p.pos.x;
+        const dz = pp.z - p.pos.z;
+        const d = Math.hypot(dx, dz);
+        p.yaw = turnTo(p.yaw, Math.atan2(dx, dz), dt * 5);
+        if (d > 2.6 && d < 40) {
+          p.pos.x += Math.sin(p.yaw) * 2.4 * dt;
+          p.pos.z += Math.cos(p.yaw) * 2.4 * dt;
+          p.phase += dt * 7;
+        } else p.phase += dt * 10;
+        this.bark(p, ['Are you blind?!', 'Look at my car!', 'You owe me a bumper!', 'Get out here!', 'Unbelievable!'], dt * 2);
+        if (p.stateTime > 7 || d > 40) {
+          p.state = 'walk';
+          p.stateTime = 0;
+        }
+        break;
+      }
       case 'flee': {
         const spd = 4.5;
         p.pos.x += Math.sin(p.yaw) * spd * dt;
@@ -487,7 +506,10 @@ export class PedestrianSystem {
     let lean = 0;
     let lie = 0;
     let bob = 0;
-    if (p.state === 'walk' || p.state === 'cross' || p.state === 'flee') {
+    if (p.state === 'angry') {
+      armRaise = 2.2 + Math.sin(p.phase) * 0.6; // shaking a fist
+      bob = Math.abs(Math.sin(p.phase * 0.5)) * 0.05;
+    } else if (p.state === 'walk' || p.state === 'cross' || p.state === 'flee') {
       const amp = p.state === 'flee' ? 0.9 : 0.5;
       swing = Math.sin(p.phase) * amp;
       bob = Math.abs(Math.cos(p.phase)) * 0.04;

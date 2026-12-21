@@ -376,6 +376,32 @@ export class Game implements DebugHost {
   }
   private ghostPoliceDone = false;
 
+  angryDrivers = 0;
+  private pendingAngry: { car: TrafficCar; t: number }[] = [];
+  /** Wrecked cars whose drivers get out after a moment (once the wreck has stopped sliding). */
+  updateAngry(dt: number): ReturnType<PedestrianSystem['create']> | null {
+    let made: ReturnType<PedestrianSystem['create']> | null = null;
+    for (let i = this.pendingAngry.length - 1; i >= 0; i--) {
+      const a = this.pendingAngry[i]!;
+      a.t -= dt;
+      if (a.t > 0) continue;
+      this.pendingAngry.splice(i, 1);
+      if (!this.peds || !this.traffic?.cars.includes(a.car)) continue;
+      const lv = a.car.body.linvel();
+      if (Math.hypot(lv.x, lv.z) > 2) {
+        a.t = 0.5;
+        this.pendingAngry.push(a);
+        continue;
+      }
+      const r = a.car.body.rotation();
+      const yaw = 2 * Math.atan2(r.y, r.w);
+      const at = new THREE.Vector3(a.car.pos.x + Math.cos(yaw) * 1.8, 0.15, a.car.pos.z - Math.sin(yaw) * 1.8);
+      made = this.peds.create(at, [at, at, at, at], 0);
+      made.state = 'angry';
+      made.stateTime = -0.5;
+    }
+    return made;
+  }
   drafting = false;
   private draftT = 0;
   /**
@@ -789,7 +815,13 @@ export class Game implements DebugHost {
       sirensNear: (x, z) => game.sirensNear(x, z),
       night: () => game.env.night,
       onHonk: (c) => game.onTrafficHonk(c.pos),
-      onWreck: () => {},
+      onWreck: (c) => {
+        // a car crashed near the player: sometimes the driver climbs out once it stops, and comes over to shout
+        const p = this.playerFocus();
+        if (!this.peds || this.race || Math.hypot(c.pos.x - p.x, c.pos.z - p.z) > 25 || Math.random() > 0.6) return;
+        this.pendingAngry.push({ car: c, t: 1.5 });
+        this.angryDrivers++;
+      },
     };
   }
 
@@ -1146,6 +1178,7 @@ export class Game implements DebugHost {
         }
       }
       this.updateDraft(dt);
+      this.updateAngry(dt);
       this.updateWaypoint(dt);
     }
     this.render(dt);
@@ -2068,6 +2101,38 @@ export class Game implements DebugHost {
     return fails;
   }
   lastEventsInfo = '';
+
+  /** e2e: wrecking a car next to the player can bring its driver over, shouting. */
+  testAngry(): string[] {
+    const fails: string[] = [];
+    if (!this.traffic || !this.peds) return fails;
+    this.calmPolice();
+    const v = this.player.vehicle;
+    let ped: ReturnType<PedestrianSystem['create']> | null = null;
+    for (let i = 0; i < 15 && !ped; i++) {
+      const c = this.traffic.cars.find((x) => !x.wrecked);
+      if (!c) break;
+      const t = v.body.translation();
+      c.pos.set(t.x + 9, c.pos.y, t.z + 4);
+      c.body.setTranslation({ x: c.pos.x, y: c.pos.y + c.def.body.wheelRadius, z: c.pos.z }, true);
+      c.speed = 0;
+      const before = this.angryDrivers;
+      this.traffic.wreck(c, 10);
+      if (this.angryDrivers > before) {
+        for (let k = 0; k < 40 && !ped; k++) {
+          this.simulate(0.1);
+          ped = this.updateAngry(0.1);
+        }
+      }
+    }
+    if (!ped) return ['no driver got out after 15 crashes'];
+    const t = v.body.translation();
+    const d0 = Math.hypot(ped.pos.x - t.x, ped.pos.z - t.z);
+    for (let i = 0; i < 40; i++) this.peds.update(0.1);
+    const d1 = Math.hypot(ped.pos.x - t.x, ped.pos.z - t.z);
+    if (!(d1 < d0 - 2) && d1 > 3) fails.push(`angry driver did not come over (${d0.toFixed(1)} m to ${d1.toFixed(1)} m)`);
+    return fails;
+  }
 
   /** e2e: tucked in behind a moving car the player drafts and gains nitro; off to the side, no. */
   testDraft(): string[] {

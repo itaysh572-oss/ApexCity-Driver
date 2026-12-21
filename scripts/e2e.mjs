@@ -93,6 +93,7 @@ try {
     g.testFailures.push(...breakFails);
     const extrasFails = step('testExtras', () => (g.testExtras ? g.testExtras() : []));
     extrasFails.push(...step('testEvents', () => (g.testEvents ? g.testEvents() : [])));
+    extrasFails.push(...step('testAngry', () => (g.testAngry ? g.testAngry() : [])));
     extrasFails.push(...step('testDraft', () => (g.testDraft ? g.testDraft() : [])));
     extrasFails.push(...step('testTouch', () => (g.testTouch ? g.testTouch() : [])));
     extrasFails.push(...step('testStructures', () => (g.testStructures ? g.testStructures() : [])));

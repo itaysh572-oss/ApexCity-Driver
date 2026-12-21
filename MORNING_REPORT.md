@@ -76,6 +76,7 @@ GitHub Pages עדיין לא מופעל, ולכן הקישור לא עובד ע�
 | ![גלים וקצף בחוף](docs/screenshots/beach-surf.png) | ![ספינת מכולות בנמל](docs/screenshots/harbor-ship.png) |
 | ![גרפיטי APEX אחרי ניצחון](docs/screenshots/apex-tag.png) | ![מכונית עם חרטום מעוגל](docs/screenshots/dealer-rounded.png) |
 | ![קשתות גלגלים עגולות](docs/screenshots/wheel-arches.png) | ![מראות, ידיות וקווי דלת](docs/screenshots/car-details.png) |
+| ![גב המכונית לפני](docs/screenshots/rear-before.png) | ![גב המכונית אחרי](docs/screenshots/rear-after.png) |
 
 ## באגים ומגבלות ידועים
 - תוקן גם: לפעמים רכב תנועה נוצר בדיוק בתוך המכונית שלך (למשל אחרי מעבר מהיר במפת הדיבאג), והעיף אותה לגג של בניין.

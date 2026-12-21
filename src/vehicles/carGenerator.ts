@@ -23,7 +23,8 @@ export interface CarVisual {
 }
 
 const shared = {
-  glass: new THREE.MeshStandardMaterial({ color: 0x0b1118, metalness: 0.9, roughness: 0.06, envMapIntensity: 1.4 }),
+  // tinted, see-through glass: the cabin (seats, wheel, dash) shows behind it
+  glass: new THREE.MeshStandardMaterial({ color: 0x0b1118, metalness: 0.9, roughness: 0.06, envMapIntensity: 1.4, transparent: true, opacity: 0.8, depthWrite: false }),
   tire: new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.92, metalness: 0 }),
   rim: new THREE.MeshStandardMaterial({ color: 0xc8ccd2, metalness: 1, roughness: 0.22 }),
   rimDark: new THREE.MeshStandardMaterial({ color: 0x2a2c30, metalness: 0.9, roughness: 0.35 }),
@@ -259,6 +260,8 @@ function buildTemplate(def: CarDef): Template {
   ];
 
   const bevel = style === 'bus' || style === 'van' ? 0.05 : 0.1;
+  // the extrusion bevel pushes the nose and tail faces out by bevelSize: lamps and plates sit on that surface
+  const FB = bevel * 0.8 + 0.006;
   const bodyParts: THREE.BufferGeometry[] = [extrude(lower, W, bevel)];
   const trim: THREE.BufferGeometry[] = [];
   const chrome: THREE.BufferGeometry[] = [];
@@ -303,7 +306,7 @@ function buildTemplate(def: CarDef): Template {
   // Brand face: each maker has its own grille and intakes, so cars read as a family
   const fh = noseY - bottom; // height of the front face
   const fy = bottom + fh * 0.45;
-  const fz = zf + 0.006;
+  const fz = zf + FB;
   const brand = def.brand.split(' ')[0]!;
   if (style === 'bus' || style === 'van') {
     trim.push(box(W * 0.5, Math.max(0.08, fh * 0.35), 0.04, 0, fy, fz));
@@ -351,7 +354,7 @@ function buildTemplate(def: CarDef): Template {
     for (const sx of [1, -1]) {
       const c = new THREE.CylinderGeometry(0.1, 0.1, 0.05, 12);
       c.rotateX(Math.PI / 2);
-      c.translate(sx * W * 0.34, hy, zf + 0.005);
+      c.translate(sx * W * 0.34, hy, zf + FB);
       head.push(c);
     }
   } else if (ls === 'popup') {
@@ -359,17 +362,57 @@ function buildTemplate(def: CarDef): Template {
   } else {
     const hw = ls === 'square' ? 0.28 : 0.38;
     const hh = ls === 'square' ? 0.14 : 0.07;
-    for (const sx of [1, -1]) head.push(box(hw, hh, 0.04, sx * (W / 2 - hw / 2 - 0.08), hy, zf + 0.005));
+    for (const sx of [1, -1]) head.push(box(hw, hh, 0.04, sx * (W / 2 - hw / 2 - 0.08), hy, zf + FB));
   }
   if (def.brand.startsWith('Nordvik') && style !== 'bus' && style !== 'van') head.push(box(W * 0.7, 0.025, 0.04, 0, hy + 0.06, zf + 0.004));
   const ty = tailY - 0.12;
+  const rz = zr - FB;
+  const rb = def.brand.split(' ')[0]!;
+  const wrap = (x: number, y: number, h: number) => brake.push(box(0.04, h, 0.2, x, y, zr + 0.1)); // light wrapping round the corner
   if (style === 'van' || style === 'bus' || style === 'suv') {
-    for (const sx of [1, -1]) brake.push(box(0.12, 0.4, 0.04, sx * (W / 2 - 0.1), bottom + 0.55, zr - 0.005));
-  } else if (ls === 'slim' && (style === 'wedge' || style === 'coupe' || style === 'sedan')) {
-    brake.push(box(W * 0.85, 0.06, 0.04, 0, ty, zr - 0.005));
+    for (const sx of [1, -1]) brake.push(box(0.12, 0.4, 0.04, sx * (W / 2 - 0.1), bottom + 0.55, rz));
+  } else if (rb === 'Nordvik' || rb === 'Zenith' || (ls === 'slim' && (style === 'wedge' || style === 'coupe' || style === 'sedan'))) {
+    // full-width light bar
+    brake.push(box(W * 0.9, 0.06, 0.04, 0, ty, rz));
+    for (const sx of [1, -1]) wrap(sx * (W / 2 - 0.02), ty, 0.06);
+  } else if (rb === 'Kurogane') {
+    // twin round lamps each side
+    for (const sx of [1, -1])
+      for (const k of [0, 1]) {
+        const c = new THREE.CylinderGeometry(0.075, 0.075, 0.04, 12);
+        c.rotateX(Math.PI / 2);
+        c.translate(sx * (W / 2 - 0.16 - k * 0.2), ty, rz);
+        brake.push(c);
+      }
+  } else if (rb === 'Ironhide') {
+    // three-segment lamps each side, joined across by a dark panel
+    for (const sx of [1, -1]) for (let k = 0; k < 3; k++) brake.push(box(0.13, 0.1, 0.04, sx * (W / 2 - 0.12 - k * 0.15), ty, rz));
+    trim.push(box(W * 0.3, 0.12, 0.03, 0, ty, rz + 0.002));
+  } else if (rb === 'Bellamy') {
+    // tall L-shaped lamps and a chrome strip between them
+    for (const sx of [1, -1]) {
+      brake.push(box(0.1, 0.26, 0.04, sx * (W / 2 - 0.08), ty - 0.06, rz));
+      brake.push(box(0.26, 0.06, 0.04, sx * (W / 2 - 0.2), ty + 0.04, rz));
+      wrap(sx * (W / 2 - 0.02), ty - 0.06, 0.22);
+    }
+    chrome.push(box(W * 0.46, 0.03, 0.03, 0, ty + 0.04, rz - 0.002));
+  } else if (rb === 'Vortex') {
+    // thin slanted blades
+    for (const sx of [1, -1]) {
+      const bl = box(0.42, 0.04, 0.04, 0, 0, 0);
+      bl.rotateZ(sx * 0.18);
+      bl.translate(sx * (W / 2 - 0.26), ty, rz);
+      brake.push(bl);
+    }
   } else {
-    for (const sx of [1, -1]) brake.push(box(0.32, 0.12, 0.04, sx * (W / 2 - 0.22), ty, zr - 0.005));
+    for (const sx of [1, -1]) {
+      brake.push(box(0.34, 0.12, 0.04, sx * (W / 2 - 0.22), ty, rz));
+      wrap(sx * (W / 2 - 0.02), ty, 0.12);
+    }
+    trim.push(box(W * 0.36, 0.1, 0.03, 0, ty, rz + 0.002)); // garnish between the lamps
   }
+  // rear diffuser / valance in dark plastic
+  if (style !== 'bus' && style !== 'van') trim.push(box(W * 0.72, 0.1, 0.06, 0, bottom + 0.06, zr - FB + 0.02));
 
   // Kit parts
 
@@ -442,6 +485,31 @@ function buildTemplate(def: CarDef): Template {
     rimParts.push(s);
   }
 
+  // Cabin seen through the glass: dashboard, steering wheel (left-hand drive), seats
+  if (!B.roofless && style !== 'bus') {
+    const floorY = bottom + 0.18;
+    const seatY = floorY + (beltY - floorY) * 0.35;
+    const dashZ = zcf - wsLen * 0.35 - 0.12;
+    interior.push(box(W * 0.84, 0.16, 0.34, 0, beltY - 0.04, dashZ));
+    const sw = new THREE.TorusGeometry(0.16, 0.025, 5, 14);
+    sw.rotateX(-0.35);
+    sw.translate(W * 0.22, beltY + 0.06, dashZ - 0.3);
+    interior.push(sw);
+    const seatZ = dashZ - 0.75;
+    for (const sx of [1, -1]) {
+      interior.push(box(0.46, 0.12, 0.46, sx * W * 0.22, seatY, seatZ));
+      const back = box(0.46, 0.6, 0.12, 0, 0, 0);
+      back.rotateX(-0.2);
+      back.translate(sx * W * 0.22, seatY + 0.33, seatZ - 0.25);
+      interior.push(back);
+    }
+    const rearRoom = seatZ - 0.55 - zcr;
+    if (rearRoom > 0.5) {
+      interior.push(box(W * 0.74, 0.12, 0.44, 0, seatY, seatZ - 0.9));
+      interior.push(box(W * 0.74, 0.5, 0.12, 0, seatY + 0.3, seatZ - 1.15, -0.15));
+    }
+  }
+
   // Small details that make a box read as a car: mirrors, door seams and handles, plates, exhausts
   if (style !== 'bus') {
     const doorMid = (zcf + zcr) / 2;
@@ -462,15 +530,15 @@ function buildTemplate(def: CarDef): Template {
       for (const z of handles) chrome.push(box(0.025, 0.035, 0.17, sideX + sx * 0.006, beltY - 0.1, z));
     }
     // licence plates
-    chrome.push(box(0.5, 0.12, 0.02, 0, bottom + 0.22, zf + 0.02));
-    chrome.push(box(0.5, 0.12, 0.02, 0, Math.min(tailY - 0.3, bottom + 0.36), zr - 0.02));
+    chrome.push(box(0.5, 0.12, 0.02, 0, bottom + 0.22, zf + FB + 0.006));
+    chrome.push(box(0.5, 0.12, 0.02, 0, Math.min(tailY - 0.3, bottom + 0.36), zr - FB - 0.006));
     // exhaust tips (none on electric cars)
     if (def.sound !== 'ev') {
       const tips = def.tags.includes('muscle') || def.tags.includes('super') || def.tags.includes('hyper') ? [-0.32, -0.25, 0.25, 0.32] : [-0.3];
       for (const tx of tips) {
         const c = new THREE.CylinderGeometry(0.045, 0.045, 0.14, 8, 1, true);
         c.rotateX(Math.PI / 2);
-        c.translate(tx * W, bottom + 0.08, zr - 0.04);
+        c.translate(tx * W, bottom + 0.08, zr - FB - 0.03);
         chrome.push(c);
       }
     }
@@ -487,8 +555,10 @@ function buildTemplate(def: CarDef): Template {
       const y = pos.getY(i);
       const front = smooth01((z - (zf - 0.95)) / 0.95);
       const rear = smooth01(((zr + 0.75) - z) / 0.75);
-      const shoulder = smooth01((y - (beltY - 0.22)) / 0.22) * (y < beltY + 0.05 ? 1 : 0);
-      pos.setX(i, pos.getX(i) * (1 - 0.11 * front * front - 0.07 * rear * rear - 0.035 * shoulder));
+      const shoulder = smooth01((y - (beltY - 0.26)) / 0.26) * (y < beltY + 0.05 ? 1 : 0);
+      // rounded cross-section: the sill tucks in under the doors, so from behind it is not a box
+      const sill = smooth01((bottom + 0.28 - y) / 0.28);
+      pos.setX(i, pos.getX(i) * (1 - 0.11 * front * front - 0.1 * rear * rear - 0.06 * shoulder - 0.07 * sill));
     }
     return g;
   };

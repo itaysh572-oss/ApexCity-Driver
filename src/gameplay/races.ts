@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { escapeHtml } from '../ui/screens';
 import { GhostCar, GhostRecorder, ghostStore, type GhostRun } from './ghost';
 import { DEFAULT_SKILL, RouteDriver, type DriverSkill } from '../ai/driver';
 import { densify, findPath, nearestNode, routePoints } from '../ai/pathfinding';
@@ -442,6 +443,7 @@ export class RaceSession {
     if (this.state === 'countdown') {
       // hold the player while revving is allowed
       const n = Math.ceil(-this.time);
+      if (n !== this.lastCountdown && n === 4 && this.rival) hud.center(`YOU vs ${escapeHtml(this.rival.name.toUpperCase())}`, 0.95, 'good');
       if (n !== this.lastCountdown && n >= 1 && n <= 3) {
         hud.center(String(n), 0.9);
         g.sfxCountdown(false);

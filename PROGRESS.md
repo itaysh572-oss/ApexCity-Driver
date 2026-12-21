@@ -57,3 +57,4 @@ Times are Israel time (UTC+2), taken from the git commit times.
 - 2026-12-21 06:26 Debug menu: a Jobs row sends any side-job offer to the phone, and a Time trial race button. Report and README count 16 races (two time trials were added in the night).
 - 2026-12-21 06:29 Career tab counts side jobs done and what they earned (saved; old saves default to zero, unit test).
 - 2026-12-21 06:31 Morning report sent as the thread's last reply. Cheering pedestrians (race crowds, a taxi passenger) now turn to face the player's car when it is within 40 m.
+- 2026-12-21 06:34 Rival races open with a YOU vs <RIVAL> title over the intro camera swing.

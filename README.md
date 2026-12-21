@@ -9,6 +9,7 @@ Built with TypeScript, Three.js and Rapier physics. Everything (cars, city, soun
 
 ## What's in it
 - A seeded 2.6 x 2.6 km coastal city with 7 districts, a ring expressway, a mountain canyon road with a tunnel and a bridge, a roundabout, traffic lights, a harbor with ships, an ocean with swell and surf, day/night and weather.
+- Varied procedural architecture: setback towers with cornices, crowns and chamfered corners; Old Town row houses with striped shop awnings, balconies and chimneys; a seaside neighbourhood of detached houses with gardens and hedges; beach hotels with wrap-around balconies; factories with sawtooth roofs and roller doors; real pavements with street trees, planters, kerbs and manhole covers.
 - Realistic raycast car physics (combined-slip tyres, gears, clutch, LSD, ABS/TC presets) and 32 fictional cars from D to X class.
 - Traffic and pedestrians that react to you; get out and walk, carjack or break into cars.
 - 16 race events (sprint, circuit, drag, drift, touge, highway, time trial), street challenges (flash your lights with H), night meetups.

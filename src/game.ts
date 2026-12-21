@@ -2182,7 +2182,31 @@ export class Game implements DebugHost {
       if (ev.active) fails.push('taxi fare not completed at the destination');
       else if (this.profile.cash - cashT <= a.reward) fails.push(`smooth taxi ride paid no tip (${this.profile.cash - cashT} for fare ${a.reward})`);
     }
-    if (ev.completed - done0 !== 4) fails.push(`expected 4 completed jobs, got ${ev.completed - done0}`);
+    // valet: swap into the client's car at the pickup, deliver it, get our own car back
+    const ownId = this.player.owned?.id ?? this.currentOwned().id;
+    if (!ev.makeOffer('valet')) fails.push('no valet offer');
+    else {
+      ev.accept();
+      const a = ev.active!;
+      const stop = () => {
+        this.player.vehicle.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+        this.player.vehicle.postStep(0);
+      };
+      this.teleport(a.target.x, a.target.z, true, 0);
+      stop();
+      tick();
+      if (a.phase !== 'ride') fails.push('valet car not handed over');
+      else if (this.player.owned?.id !== a.car!.id) fails.push(`driving ${this.player.owned?.id}, not the client's ${a.car!.id}`);
+      const cashV = this.profile.cash;
+      this.teleport(a.target.x, a.target.z, true, 0);
+      stop();
+      this.player.vehicle.damage = a.damage0;
+      tick();
+      if (ev.active) fails.push('valet delivery not completed at the destination');
+      else if (this.profile.cash - cashV < a.reward) fails.push(`spotless valet paid ${this.profile.cash - cashV}, less than offered ${a.reward}`);
+      if ((this.player.owned?.id ?? '') !== ownId) fails.push(`own car not returned after valet (${this.player.owned?.id} vs ${ownId})`);
+    }
+    if (ev.completed - done0 !== 5) fails.push(`expected 5 completed jobs, got ${ev.completed - done0}`);
     if (this.profile.cash <= cash0) fails.push('jobs paid nothing');
     // timeout
     if (ev.makeOffer('courier')) {
@@ -2191,7 +2215,7 @@ export class Game implements DebugHost {
       tick();
       if (ev.active || !ev.lastResult.endsWith('fail')) fails.push('courier did not fail on timeout');
     }
-    this.lastEventsInfo = `jobs ${ev.completed - done0}/4, last ${ev.lastResult}, cash +${this.profile.cash - cash0}`;
+    this.lastEventsInfo = `jobs ${ev.completed - done0}/5, last ${ev.lastResult}, cash +${this.profile.cash - cash0}`;
     this.calmPolice();
     return fails;
   }

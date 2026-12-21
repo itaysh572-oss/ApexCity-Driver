@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { courierPay, courierTime, hotCarBonus, rushTime, taxiFare, taxiTime, taxiTip } from '../src/gameplay/events';
+import { courierPay, courierTime, hotCarBonus, rushTime, taxiFare, taxiTime, taxiTip, valetPay } from '../src/gameplay/events';
 
 describe('dynamic events', () => {
   test('courier time and pay grow with distance', () => {
@@ -22,5 +22,10 @@ describe('dynamic events', () => {
     expect(taxiTip(1000, 0, 2)).toBeLessThan(taxiTip(1000, 0, 1));
     expect(taxiTip(1000, 0, 9)).toBe(0);
     expect(taxiTime(1000)).toBeGreaterThan(1000 / 25); // comfortably under 90 km/h average
+  });
+  test('valet pay: spotless bonus, dents cost', () => {
+    expect(valetPay(200000, 1000, 0)).toBeGreaterThan(valetPay(200000, 1000, 1));
+    expect(valetPay(200000, 1000, 0)).toBe(Math.round((200000 * 0.012 + 800) * 1.25 / 10) * 10);
+    expect(valetPay(200000, 1000, 30)).toBe(0);
   });
 });

@@ -5,7 +5,7 @@ import { formatMoney, formatTime } from '../core/math';
 import { CARS, type CarDef } from '../data/cars';
 import { densify, nearestNode, randomRoute, rightLane, routePoints } from '../ai/pathfinding';
 import { pushMessage } from './apex';
-import { repInfo } from './state';
+import { makeCar, repInfo, type OwnedCar } from './state';
 import type { Ped } from '../ai/pedestrians';
 
 /**
@@ -14,9 +14,10 @@ import type { Ped } from '../ai/pedestrians';
  * - hot car: a rare car is parked somewhere for a few minutes; steal it and bring it to the chop shop
  * - checkpoint rush: a string of rings along the streets ahead, against the clock
  * - taxi fare: pick someone up nearby and drive them across town; a smooth ride earns a tip
+ * - valet delivery: drive a client's expensive car across town; every dent comes off the pay
  * The player accepts with E (or ignores it, and the offer expires).
  */
-export type EventKind = 'courier' | 'hotcar' | 'rush' | 'taxi';
+export type EventKind = 'courier' | 'hotcar' | 'rush' | 'taxi' | 'valet';
 
 export interface Offer {
   kind: EventKind;
@@ -53,6 +54,12 @@ export function taxiTip(fare: number, damageTaken: number, scares: number): numb
 export function taxiTime(dist: number): number {
   return Math.round(40 + (dist * 1.5) / 14);
 }
+/** Valet pay: 1.2% of the car's price plus distance; 6% off per point of damage, a 25% bonus for a spotless car. */
+export function valetPay(price: number, dist: number, damageTaken: number): number {
+  const base = price * 0.012 + dist * 0.8;
+  const mult = damageTaken < 0.5 ? 1.25 : Math.max(0, 1 - damageTaken * 0.06);
+  return Math.max(0, Math.round((base * mult) / 10) * 10);
+}
 export function hotCarBonus(price: number): number {
   return Math.round((price * 0.06) / 50) * 50;
 }
@@ -74,6 +81,9 @@ interface Active {
   scareCd?: number;
   fastT?: number;
   passenger?: Ped | null;
+  prevCar?: OwnedCar;
+  dist?: number;
+  footT?: number;
   lastDamage?: number;
   airT?: number;
 }
@@ -82,6 +92,8 @@ const COURIER_FROM = ['Mira (Harbor Deli)', 'Old Kenji', 'Tess at the print shop
 const TAXI_FROM = ['Dispatch (Gold Line Cabs)', 'Dispatch (Night Owl Rides)'];
 const TAXI_RIDERS = ['a nurse going home', 'two tourists with a map', 'a chef running late', 'a nervous groom', 'a guy with a cello', 'a student with a lot of luggage'];
 const TAXI_SCARED = ['Whoa! Easy!', 'I want to get there alive!', 'Is this a taxi or a rocket?', 'My coffee!', 'Please, slower!'];
+
+const VALET_FROM = ['Mr. Okonkwo (concierge)', 'Ilsa at the Harbor Grand', 'A very polite assistant'];
 
 const COURIER_GOODS = ['a box of cold cuts', 'a sealed envelope', 'a crate of vinyl', 'a cake. A big one', 'spare parts for a race car'];
 
@@ -128,7 +140,7 @@ export class Events {
 
   makeOffer(kind?: EventKind): Offer | null {
     const g = this.game;
-    const k: EventKind = kind ?? (['courier', 'hotcar', 'rush', 'taxi'] as const)[this.rng.int(0, 3)]!;
+    const k: EventKind = kind ?? (['courier', 'hotcar', 'rush', 'taxi', 'valet'] as const)[this.rng.int(0, 4)]!;
     const p = g.playerFocus();
     let o: Offer;
     if (k === 'courier') {
@@ -147,6 +159,18 @@ export class Events {
       spot.color = car.colors[0]!;
       o = { kind: k, from: 'Rook', title: 'Hot car', text: `Someone left a ${car.brand} ${car.model} parked across town. It's yours for four minutes if you can get it to the chop shop.`, reward: hotCarBonus(car.price), expires: this.t + 25 };
       this.pending = { target: new THREE.Vector3(spot.x, 0, spot.z), spotId: spot.id, car };
+    } else if (k === 'valet') {
+      if (g.testDriveActive()) return null;
+      const pick = this.pickNode(p, 80, 260);
+      if (!pick) return null;
+      const dest = this.pickPoint(pick, 700, 1500);
+      if (!dest) return null;
+      const lvl = repInfo(g.profile).level;
+      const pool = CARS.filter((c) => !c.tags.includes('police') && !c.tags.includes('bus') && !c.tags.includes('joke') && !c.tags.includes('truck') && c.price >= 60000 + lvl * 5000);
+      const car = pool.length ? this.rng.pick(pool) : CARS[CARS.length - 1]!;
+      const d = Math.hypot(dest.x - pick.x, dest.z - pick.z);
+      o = { kind: k, from: this.rng.pick(VALET_FROM), title: 'Valet delivery', text: `A client's ${car.brand} ${car.model} needs to get across town. Not. A. Scratch. Spotless pays 25% extra.`, reward: valetPay(car.price, d, 0), expires: this.t + 25 };
+      this.pending = { target: pick, dest, car };
     } else if (k === 'taxi') {
       const pick = this.pickNode(p, 90, 320);
       if (!pick) return null;
@@ -196,6 +220,8 @@ export class Events {
       this.active = { kind: 'courier', deadline: this.t + courierTime(d), target: pd.target, reward: o.reward, damage0: g.player.vehicle.damage, label: 'Deliver the package' };
     } else if (o.kind === 'hotcar') {
       this.active = { kind: 'hotcar', deadline: this.t + 240, target: pd.target, reward: o.reward, damage0: 0, spotId: pd.spotId, car: pd.car, phase: 'steal', label: `Steal the ${pd.car!.model}` };
+    } else if (o.kind === 'valet') {
+      this.active = { kind: 'valet', deadline: this.t + 60 + d / 8, target: pd.target, dest: pd.dest, car: pd.car, reward: o.reward, damage0: 0, phase: 'pickup', label: `Collect the ${pd.car!.model}` };
     } else if (o.kind === 'taxi') {
       const passenger = g.peds ? g.peds.create(pd.target.clone(), [pd.target, pd.target, pd.target, pd.target], 0) : null;
       if (passenger) {
@@ -237,6 +263,33 @@ export class Events {
         const taken = g.player.vehicle.damage - a.damage0;
         const paid = Math.round((a.reward * Math.max(0, 1 - taken * 0.015)) / 10) * 10;
         return this.finish(true, taken > 3 ? `Delivered, a little bruised (${Math.round(taken)}% damage).` : 'Delivered without a scratch.', paid);
+      }
+    } else if (a.kind === 'valet') {
+      if (a.phase === 'pickup') {
+        if (g.mode === 'car' && Math.hypot(a.target.x - p.x, a.target.z - p.z) < 12 && Math.abs(g.player.vehicle.kmh) < 10) {
+          // the valet hands over the keys: the client's car takes the place of yours, yours waits at the destination
+          a.prevCar = g.player.owned ?? g.currentOwned();
+          g.respawnPlayerCar(makeCar(a.car!.id, a.car!.colors[0]!));
+          a.phase = 'ride';
+          a.target = a.dest!;
+          a.dist = Math.hypot(a.target.x - p.x, a.target.z - p.z);
+          a.damage0 = g.player.vehicle.damage;
+          a.deadline = this.t + taxiTime(a.dist) + 20;
+          a.footT = 0;
+          a.label = `Deliver the ${a.car!.model}`;
+          g.setWaypoint(a.target.x, a.target.z);
+          g.hud.center('KEYS IN HAND', 2, 'good');
+        } else line = `Collect the ${a.car!.model}: ${formatTime(left)}`;
+      } else {
+        const v = g.player.vehicle;
+        a.footT = g.mode === 'foot' ? a.footT! + dt : 0;
+        if (a.footT! > 20) return this.finish(false, `You walked away from the ${a.car!.model}. The client is not amused.`);
+        const taken = v.damage - a.damage0;
+        const pay = valetPay(a.car!.price, a.dist!, taken);
+        line = g.mode === 'foot' ? `Get back in the ${a.car!.model}: ${formatTime(Math.max(0, 20 - a.footT!))}` : `Deliver the ${a.car!.model}: ${formatTime(left)} · ${formatMoney(pay)}${taken < 0.5 ? ' (spotless)' : ''}`;
+        if (g.mode === 'car' && Math.hypot(a.target.x - p.x, a.target.z - p.z) < 15 && Math.abs(v.kmh) < 15) {
+          return this.finish(true, taken < 0.5 ? 'Spotless. The client tips the full bonus.' : `Delivered with ${Math.round(taken)}% damage. The client notices.`, pay);
+        }
       }
     } else if (a.kind === 'taxi') {
       const v = g.player.vehicle;
@@ -316,6 +369,10 @@ export class Events {
     if (a.passenger && g.peds) {
       a.passenger.state = 'walk';
       a.passenger.stateTime = 0;
+    }
+    if (a.kind === 'valet' && a.prevCar) {
+      // the client's people take their car; yours was brought over
+      g.respawnPlayerCar(a.prevCar);
     }
     this.beam.visible = false;
     this.ringMesh.visible = false;

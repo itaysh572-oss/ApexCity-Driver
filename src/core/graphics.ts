@@ -172,14 +172,14 @@ export class Graphics {
   /** Time-of-day colour grading: warm golden hour, cool blue hour, saturated neon nights. */
   grade(night: number, golden: number, exposure: number, rain: number): void {
     this.hue.saturation = 0.08 + night * 0.12 - rain * 0.15 + golden * 0.08;
-    this.bc.contrast = 0.06 + night * 0.06;
-    this.bc.brightness = -0.01 + golden * 0.01;
+    this.bc.contrast = 0.06 + night * 0.02;
+    this.bc.brightness = -0.01 + golden * 0.01 + night * 0.035; // lift the shadows at night so cars stay readable
     this.renderer.toneMappingExposure = exposure;
     (this.tone as any).exposure = exposure;
     this.bloom.intensity = 0.7 + night * 1.1;
     // photo-mode filters on top of the time-of-day grade
     const f = this.filter;
-    this.vignette.darkness = 0.55;
+    this.vignette.darkness = 0.55 - night * 0.2;
     this.hue.hue = 0;
     if (f === 'bw') this.hue.saturation = -1;
     else if (f === 'vivid') {

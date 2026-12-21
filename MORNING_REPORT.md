@@ -71,7 +71,7 @@ GitHub Pages עדיין לא מופעל, ולכן הקישור לא עובד ע�
 | ![המנהרה בכביש ההרים](docs/screenshots/tunnel.png) | ![הגשר בכביש ההרים](docs/screenshots/bridge.png) |
 | ![הכיכר ב-Old Town](docs/screenshots/roundabout.png) | ![נהג כועס אחרי תאונה](docs/screenshots/angry-driver.png) |
 | ![נוסע מונית מחכה](docs/screenshots/taxi-fare.png) | ![טשטוש מהירות](docs/screenshots/speed-blur.png) |
-| ![אפקטים מלאים (Medium ומעלה)](docs/screenshots/medium-effects.png) | |
+| ![אפקטים מלאים (Medium ומעלה)](docs/screenshots/medium-effects.png) | ![לילה עם אפקטים מלאים](docs/screenshots/night-effects.png) |
 
 ## באגים ומגבלות ידועים
 - תוקן לפנות בוקר באג חמור: באיכות Medium, High ו‑Ultra (מה שרוב המחשבים עם כרטיס מסך מקבלים אוטומטית) המסך היה שחור, כי שרשרת האפקטים ציירה לזיכרון ולא למסך. בדקתי את זה רק באיכות Low בשרת, ולכן לא ראיתי. עכשיו יש בדיקה אוטומטית לזה, וצילום של האפקטים המלאים למטה. אם ראית מסך שחור לפני הבוקר, זו הסיבה.

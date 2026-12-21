@@ -2680,12 +2680,69 @@ function createOcean(): THREE.Mesh {
   normal.wrapS = normal.wrapT = THREE.RepeatWrapping;
   normal.repeat.set(220, 110);
   const m = new THREE.MeshStandardMaterial({ color: 0x0f3a55, roughness: 0.08, metalness: 0.2, normalMap: normal, normalScale: new THREE.Vector2(0.5, 0.5), envMapIntensity: 1.3 });
-  const water = new THREE.Mesh(new THREE.PlaneGeometry(9000, 4500), m);
-  water.rotation.x = -Math.PI / 2;
+  // gentle swell in the vertex shader, and surf foam along the beach where the water meets the sand
+  const uTime = { value: 0 };
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = uTime;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+uniform float uTime;
+varying vec3 vWorldP;
+float swell(vec2 p, out vec2 grad) {
+  // three travelling waves rolling in from the south-west, south and south-east
+  vec2 d1 = normalize(vec2(-0.35, -1.0)); vec2 d2 = normalize(vec2(0.15, -1.0)); vec2 d3 = normalize(vec2(0.6, -1.0));
+  float k1 = 0.075, k2 = 0.12, k3 = 0.2;
+  float a1 = 0.22, a2 = 0.12, a3 = 0.05;
+  float p1 = dot(d1, p) * k1 + uTime * 0.9;
+  float p2 = dot(d2, p) * k2 + uTime * 1.3;
+  float p3 = dot(d3, p) * k3 + uTime * 1.9;
+  grad = d1 * (a1 * k1 * cos(p1)) + d2 * (a2 * k2 * cos(p2)) + d3 * (a3 * k3 * cos(p3));
+  return a1 * sin(p1) + a2 * sin(p2) + a3 * sin(p3);
+}`,
+      )
+      .replace(
+        '#include <beginnormal_vertex>',
+        `vec4 wp0 = modelMatrix * vec4(position, 1.0);
+vec2 grad;
+float amp = 0.35 + 0.65 * smoothstep(830.0, 960.0, wp0.z); // calmer in the shallows
+float hgt = swell(wp0.xz, grad) * amp;
+vec3 objectNormal = normalize(vec3(-grad.x * amp, 1.0, -grad.y * amp));
+#ifdef USE_TANGENT
+vec3 objectTangent = vec3(tangent.xyz);
+#endif`,
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `vec3 transformed = vec3(position);
+transformed.y += hgt;
+vWorldP = wp0.xyz + vec3(0.0, hgt, 0.0);`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying vec3 vWorldP;')
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+// surf: bands of foam rolling up the beach (east of the harbor), broken up by a moving pattern
+float shore = 1.0 - smoothstep(0.0, 14.0, vWorldP.z - 818.0);
+shore *= step(-420.0, vWorldP.x);
+float rolls = 0.5 + 0.5 * sin((vWorldP.z - 818.0) * 0.9 + uTime * 1.6 + sin(vWorldP.x * 0.05) * 2.0);
+float breakup = 0.5 + 0.5 * sin(vWorldP.x * 0.21 + uTime * 0.7) * sin(vWorldP.x * 0.037 - uTime * 0.4 + vWorldP.z * 0.3);
+float foam = shore * smoothstep(0.55, 0.95, rolls * (0.6 + 0.6 * breakup));
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.95, 0.97), foam * 0.85);`,
+      );
+  };
+  // geometry laid out flat in XZ so the vertex shader's y is up
+  const geo = new THREE.PlaneGeometry(9000, 4500, 360, 180);
+  geo.rotateX(-Math.PI / 2);
+  const water = new THREE.Mesh(geo, m);
   water.position.set(0, -0.55, 2700);
   water.onBeforeRender = () => {
-    normal.offset.x = (performance.now() / 1000) * 0.004;
-    normal.offset.y = (performance.now() / 1000) * 0.006;
+    const t = performance.now() / 1000;
+    normal.offset.x = t * 0.004;
+    normal.offset.y = t * 0.006;
+    uTime.value = t;
   };
   return water;
 }

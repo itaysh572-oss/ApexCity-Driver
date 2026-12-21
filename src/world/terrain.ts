@@ -157,7 +157,7 @@ export function natural(x: number, z: number): number {
 function terrainColor(x: number, z: number, h: number, c: THREE.Color): void {
   const n = fbm(x * 0.02, z * 0.02, 3, 5);
   if (z > BEACH_Z - 10 && h < 1) {
-    c.setRGB(0.76 + n * 0.08, 0.68 + n * 0.06, 0.5 + n * 0.05, THREE.SRGBColorSpace); // sand
+    c.setRGB(0.62 + n * 0.07, 0.54 + n * 0.05, 0.39 + n * 0.04, THREE.SRGBColorSpace); // sand (kept below white so it does not bloom in full sun)
     if (h < -1.5) c.multiplyScalar(0.7);
     return;
   }

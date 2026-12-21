@@ -14,7 +14,7 @@ import { Screens, escapeHtml } from './ui/screens';
 import { openChop, openDealer, openGarage, openSpray, openTuning } from './ui/shops';
 import { openPhone } from './ui/phone';
 import { startPhotoMode } from './ui/photo';
-import { openMainMenu, openMap, openPause, openSettings } from './ui/menus';
+import { applyBindings, openMainMenu, openMap, openPause, openSettings } from './ui/menus';
 import { Tutorial } from './gameplay/tutorial';
 import { FreeRoam } from './gameplay/freeRoam';
 import { StreetRaces, acceptChance } from './gameplay/streetRace';
@@ -192,6 +192,7 @@ export class Game implements DebugHost {
     this.input = new Input();
     this.hud = new Hud(container);
     this.profile = storage.load() ?? newProfile();
+    applyBindings(this);
     window.addEventListener('resize', () => this.onResize());
   }
 
@@ -1640,6 +1641,12 @@ export class Game implements DebugHost {
     const out: { x: number; z: number; r: number; vx: number; vz: number }[] = [];
     if (this.traffic) for (const c of this.traffic.cars) out.push({ x: c.pos.x, z: c.pos.z, r: c.def.body.length / 2, vx: Math.sin(c.yaw) * c.speed, vz: Math.cos(c.yaw) * c.speed });
     if (this.peds) out.push(...this.peds.roadObstacles());
+    // cars standing still that AI drivers must steer round: the car the player left, parked cars
+    if (this.abandoned && !this.abandoned.vehicle.disposed) {
+      const t = this.abandoned.vehicle.body.translation();
+      out.push({ x: t.x, z: t.z, r: this.abandoned.vehicle.spec.body.length / 2, vx: 0, vz: 0 });
+    }
+    if (this.parked) for (const pc of this.parked.active.values()) out.push({ x: pc.spot.x, z: pc.spot.z, r: pc.spot.def.body.length / 2, vx: 0, vz: 0 });
     return out;
   }
 

@@ -1,4 +1,4 @@
-import type { Input } from '../core/input';
+import type { Action, Input } from '../core/input';
 
 /**
  * On-screen controls for phones and tablets. Shown automatically on touch screens (or with ?touch).
@@ -32,33 +32,36 @@ export class TouchControls {
     this.root.innerHTML = `
       <div class="t-pad"><div class="t-knob"></div><span>STEER</span></div>
       <div class="t-pedals">
-        <button class="t-btn t-nitro" data-code="ShiftLeft">NITRO</button>
-        <button class="t-btn t-drift" data-code="Space">DRIFT</button>
-        <button class="t-btn t-brake" data-code="KeyS">BRAKE</button>
-        <button class="t-btn t-gas" data-code="KeyW">GAS</button>
+        <button class="t-btn t-nitro" data-action="boost">NITRO</button>
+        <button class="t-btn t-drift" data-action="handbrake">DRIFT</button>
+        <button class="t-btn t-brake" data-action="down">BRAKE</button>
+        <button class="t-btn t-gas" data-action="up">GAS</button>
       </div>
       <div class="t-top">
-        <button class="t-small" data-code="KeyF" title="Get in / out">F</button>
-        <button class="t-small" data-code="KeyE" title="Action">E</button>
-        <button class="t-small" data-code="KeyC" title="Camera">CAM</button>
-        <button class="t-small" data-code="KeyH" title="Horn / challenge">H</button>
-        <button class="t-small" data-code="Tab" title="Phone">✉</button>
-        <button class="t-small" data-code="KeyM" title="Map">MAP</button>
-        <button class="t-small" data-code="Escape" title="Pause">II</button>
+        <button class="t-small" data-action="enterExit" title="Get in / out">F</button>
+        <button class="t-small" data-action="interact" title="Action">E</button>
+        <button class="t-small" data-action="camera" title="Camera">CAM</button>
+        <button class="t-small" data-action="horn" title="Horn / challenge">H</button>
+        <button class="t-small" data-action="phone" title="Phone">✉</button>
+        <button class="t-small" data-action="map" title="Map">MAP</button>
+        <button class="t-small" data-action="pause" title="Pause">II</button>
       </div>`;
     parent.appendChild(this.root);
     this.knob = this.root.querySelector('.t-knob')!;
-    for (const b of this.root.querySelectorAll<HTMLButtonElement>('[data-code]')) {
-      const code = b.dataset.code!;
+    for (const b of this.root.querySelectorAll<HTMLButtonElement>('[data-action]')) {
+      const action = b.dataset.action as Action;
+      // the key is looked up at press time, so rebinding a key in Controls keeps the button working
+      let code = '';
       const down = (e: Event) => {
         e.preventDefault();
         b.classList.add('on');
-        this.input.virtualDown(code);
+        code = this.input.bindings[action][0] ?? '';
+        if (code) this.input.virtualDown(code);
       };
       const up = (e: Event) => {
         e.preventDefault();
         b.classList.remove('on');
-        this.input.virtualUp(code);
+        if (code) this.input.virtualUp(code);
       };
       b.addEventListener('touchstart', down, { passive: false });
       b.addEventListener('touchend', up, { passive: false });

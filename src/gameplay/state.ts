@@ -36,6 +36,8 @@ export interface Settings {
   trafficDensity: number | null;
   showFps: boolean;
   touchControls: 'auto' | 'on' | 'off';
+  /** Keyboard keys the player changed, by action (others use the defaults). */
+  bindings: Record<string, string[]>;
 }
 
 export interface Profile {
@@ -95,6 +97,7 @@ export const DEFAULT_SETTINGS: Settings = {
   trafficDensity: null,
   showFps: false,
   touchControls: 'auto',
+  bindings: {},
 };
 
 export function newProfile(): Profile {

@@ -290,19 +290,67 @@ const PAD: Partial<Record<Action, string>> = {
   pause: 'Menu',
   shiftUp: 'RB',
   shiftDown: 'LB',
+  horn: 'L3',
+  reset: 'R3',
 };
 
 const keyName = (code: string) => code.replace(/^Key/, '').replace(/^Digit/, '').replace('ShiftLeft', 'Shift').replace('ShiftRight', 'R-Shift').replace('Backquote', '`').replace('Arrow', '');
 
 export function openControls(game: Game, back: () => void): void {
+  const b = game.input.bindings;
   const rows = (Object.keys(LABELS) as Action[])
-    .map((a) => `<tr><td>${LABELS[a]}</td><td>${DEFAULT_BINDINGS[a].map((k) => `<kbd class="key">${keyName(k)}</kbd>`).join(' ')}</td><td class="muted">${PAD[a] ?? ''}</td></tr>`)
+    .map((a) => `<tr><td>${LABELS[a]}</td><td><button class="keybtn" data-bind="${a}" title="Click, then press a key">${b[a].map((k) => `<kbd class="key">${keyName(k)}</kbd>`).join(' ')}</button></td><td class="muted">${PAD[a] ?? ''}</td></tr>`)
     .join('');
-  game.screens.open(`<h2>CONTROLS</h2><table class="controls"><tr><th></th><th>Keyboard</th><th>Gamepad</th></tr>${rows}</table><p class="muted">On foot: WASD to walk, mouse to look, Shift to sprint, F near a car to get in.</p>`, [{ label: 'Back', primary: true, onClick: back }], {
-    onClose: back,
-    cls: game.menuMode ? 'menu' : '',
-    live: game.menuMode,
+  const panel = game.screens.open(
+    `<h2>CONTROLS</h2><p class="muted" style="margin-top:-6px">Click a key to change it, then press the new key.</p><table class="controls"><tr><th></th><th>Keyboard</th><th>Gamepad</th></tr>${rows}</table><p class="muted">On foot: WASD to walk, mouse to look, Shift to sprint, F near a car to get in.</p>`,
+    [
+      {
+        label: 'Reset keys',
+        onClick: () => {
+          game.profile.settings.bindings = {};
+          applyBindings(game);
+          game.save();
+          openControls(game, back);
+        },
+      },
+      { label: 'Back', primary: true, onClick: back },
+    ],
+    {
+      onClose: back,
+      cls: game.menuMode ? 'menu' : '',
+      live: game.menuMode,
+    },
+  );
+  panel?.querySelectorAll<HTMLButtonElement>('[data-bind]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const a = btn.dataset.bind as Action;
+      btn.innerHTML = '<span class="muted">press a key...</span>';
+      game.screens.suspendKeys = true;
+      const off = game.input.onAnyKey((code) => {
+        off();
+        if (code === 'Escape' && a !== 'pause') {
+          setTimeout(() => openControls(game, back), 0);
+          return;
+        }
+        // a key can only do one thing: take it away from any other action first
+        for (const other of Object.keys(game.input.bindings) as Action[]) {
+          if (other !== a && game.input.bindings[other].includes(code)) {
+            game.profile.settings.bindings[other] = game.input.bindings[other].filter((k) => k !== code);
+          }
+        }
+        game.profile.settings.bindings[a] = [code];
+        applyBindings(game);
+        game.save();
+        setTimeout(() => openControls(game, back), 0);
+      });
+    });
   });
+}
+
+/** Defaults plus the player's changes. */
+export function applyBindings(game: Game): void {
+  const custom = game.profile.settings.bindings ?? {};
+  for (const a of Object.keys(DEFAULT_BINDINGS) as Action[]) game.input.bindings[a] = custom[a] ? [...custom[a]!] : [...DEFAULT_BINDINGS[a]];
 }
 
 export function openCredits(game: Game, back: () => void): void {

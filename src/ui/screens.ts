@@ -21,8 +21,12 @@ export class Screens {
     return !!this.current;
   }
 
+  /** While a key is being rebound, menu keys (arrows, Enter, Esc) don't drive the panel. */
+  suspendKeys = false;
+
   open(html: string, buttons: PanelButton[] = [], opts: { onClose?: () => void; wide?: boolean; side?: boolean; cls?: string; live?: boolean; pause?: boolean } = {}): HTMLDivElement {
     this.close();
+    this.suspendKeys = false;
     const ov = document.createElement('div');
     ov.className = 'overlay' + (opts.side ? ' side' : '') + (opts.cls ? ' ' + opts.cls : '');
     this.live = !!opts.live;
@@ -52,7 +56,7 @@ export class Screens {
     this.parent.appendChild(ov);
     this.current = ov;
     this.keyHandler = (e: KeyboardEvent) => {
-      if (!this.current) return;
+      if (!this.current || this.suspendKeys) return;
       if (e.code === 'ArrowDown' || e.code === 'KeyS') {
         sel = (sel + 1) % Math.max(1, els.length);
         els.forEach((x, k) => x.classList.toggle('sel', k === sel));

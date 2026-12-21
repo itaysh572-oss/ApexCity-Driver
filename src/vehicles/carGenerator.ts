@@ -300,7 +300,46 @@ function buildTemplate(def: CarDef): Template {
   // Bumpers, grille, side skirts
   trim.push(box(W * 0.98, 0.16, 0.12, 0, bottom + 0.1, zf - 0.02));
   trim.push(box(W * 0.98, 0.16, 0.12, 0, bottom + 0.1, zr + 0.02));
-  trim.push(box(W * 0.5, Math.max(0.08, (noseY - bottom) * 0.35), 0.04, 0, bottom + (noseY - bottom) * 0.45, zf + 0.005));
+  // Brand face: each maker has its own grille and intakes, so cars read as a family
+  const fh = noseY - bottom; // height of the front face
+  const fy = bottom + fh * 0.45;
+  const fz = zf + 0.006;
+  const brand = def.brand.split(' ')[0]!;
+  if (style === 'bus' || style === 'van') {
+    trim.push(box(W * 0.5, Math.max(0.08, fh * 0.35), 0.04, 0, fy, fz));
+  } else if (brand === 'Bellamy') {
+    // tall upright chrome grille with vertical slats
+    chrome.push(box(W * 0.3, fh * 0.62, 0.04, 0, fy + fh * 0.06, fz));
+    for (let i = -3; i <= 3; i++) trim.push(box(0.025, fh * 0.55, 0.045, (i * W * 0.3) / 8, fy + fh * 0.06, fz + 0.004));
+  } else if (brand === 'Ironhide') {
+    // full-width grille split in the middle, chrome surround
+    for (const sx of [1, -1]) trim.push(box(W * 0.36, fh * 0.32, 0.04, sx * W * 0.2, fy + fh * 0.08, fz));
+    chrome.push(box(W * 0.78, 0.03, 0.045, 0, fy + fh * 0.26, fz + 0.002));
+    chrome.push(box(0.05, fh * 0.34, 0.045, 0, fy + fh * 0.08, fz + 0.002));
+  } else if (brand === 'Kurogane') {
+    // thin upper slot and a big lower intake
+    trim.push(box(W * 0.42, 0.05, 0.04, 0, fy + fh * 0.22, fz));
+    trim.push(box(W * 0.62, fh * 0.3, 0.04, 0, bottom + fh * 0.22, fz));
+  } else if (brand === 'Nordvik') {
+    // no grille: a light bar across the nose and a small lower vent
+    trim.push(box(W * 0.3, 0.05, 0.04, 0, bottom + fh * 0.2, fz));
+  } else if (brand === 'Vortex') {
+    // low centre intake and two big side intakes
+    trim.push(box(W * 0.28, fh * 0.28, 0.04, 0, bottom + fh * 0.25, fz));
+    for (const sx of [1, -1]) trim.push(box(W * 0.22, fh * 0.36, 0.04, sx * W * 0.34, bottom + fh * 0.3, fz));
+  } else if (brand === 'Zenith') {
+    // central splitter intake with a body-coloured blade
+    trim.push(box(W * 0.7, fh * 0.34, 0.04, 0, bottom + fh * 0.24, fz));
+    bodyParts.push(box(W * 0.06, fh * 0.34, 0.05, 0, bottom + fh * 0.24, fz + 0.004));
+  } else if (brand === 'Atlas') {
+    // big square grille with horizontal bars
+    trim.push(box(W * 0.62, fh * 0.5, 0.04, 0, fy, fz));
+    for (let i = 0; i < 4; i++) chrome.push(box(W * 0.6, 0.025, 0.045, 0, fy - fh * 0.18 + i * fh * 0.12, fz + 0.003));
+  } else {
+    // Rapace, Pipistrelle and others: narrow slot with a chrome badge
+    trim.push(box(W * 0.46, Math.max(0.06, fh * 0.22), 0.04, 0, fy, fz));
+    chrome.push(box(0.1, 0.06, 0.045, 0, fy + fh * 0.22, fz + 0.002));
+  }
   trim.push(box(W * 1.005, 0.08, L * 0.55, 0, bottom + 0.04, 0));
 
   // Lights
@@ -322,6 +361,7 @@ function buildTemplate(def: CarDef): Template {
     const hh = ls === 'square' ? 0.14 : 0.07;
     for (const sx of [1, -1]) head.push(box(hw, hh, 0.04, sx * (W / 2 - hw / 2 - 0.08), hy, zf + 0.005));
   }
+  if (def.brand.startsWith('Nordvik') && style !== 'bus' && style !== 'van') head.push(box(W * 0.7, 0.025, 0.04, 0, hy + 0.06, zf + 0.004));
   const ty = tailY - 0.12;
   if (style === 'van' || style === 'bus' || style === 'suv') {
     for (const sx of [1, -1]) brake.push(box(0.12, 0.4, 0.04, sx * (W / 2 - 0.1), bottom + 0.55, zr - 0.005));

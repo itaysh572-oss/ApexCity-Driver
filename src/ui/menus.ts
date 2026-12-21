@@ -61,6 +61,7 @@ export function openPause(game: Game): void {
       { label: 'Resume', primary: true, onClick: close },
       { label: 'Map', onClick: () => openMap(game) },
       { label: 'Phone', onClick: () => game.openPhone() },
+      { label: 'Photo mode', onClick: () => game.startPhotoMode() },
       { label: 'Settings', onClick: () => openSettings(game, () => openPause(game)) },
       { label: 'Controls', onClick: () => openControls(game, () => openPause(game)) },
       {

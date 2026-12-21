@@ -131,3 +131,5 @@ table.controls td, table.controls th { padding: 4px 10px; border-bottom: 1px sol
 .loadscreen .bar { width: 320px; height: 4px; background: #222; margin-top: 22px; }
 .loadscreen .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--neon), var(--pink)); transition: width 0.2s; }
 .loadscreen .lbl { margin-top: 10px; color: #8a93a8; font-size: 14px; }
+
+.photohint { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); background: rgba(5,8,20,0.75); border: 1px solid rgba(41,240,255,0.4); border-radius: 6px; padding: 6px 14px; font-size: 14px; color: #fff; z-index: 20; white-space: nowrap; }

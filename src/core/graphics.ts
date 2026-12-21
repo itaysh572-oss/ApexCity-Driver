@@ -109,7 +109,28 @@ export class Graphics {
     this.renderer.toneMappingExposure = exposure;
     (this.tone as any).exposure = exposure;
     this.bloom.intensity = 0.7 + night * 1.1;
+    // photo-mode filters on top of the time-of-day grade
+    const f = this.filter;
+    this.vignette.darkness = 0.55;
+    this.hue.hue = 0;
+    if (f === 'bw') this.hue.saturation = -1;
+    else if (f === 'vivid') {
+      this.hue.saturation += 0.35;
+      this.bc.contrast += 0.1;
+    } else if (f === 'vintage') {
+      this.hue.saturation -= 0.45;
+      this.hue.hue = 0.12;
+      this.bc.brightness += 0.04;
+      this.bc.contrast -= 0.05;
+      this.vignette.darkness = 0.8;
+    } else if (f === 'noir') {
+      this.hue.saturation = -1;
+      this.bc.contrast += 0.35;
+      this.vignette.darkness = 0.95;
+    }
   }
+
+  filter: 'none' | 'bw' | 'vivid' | 'vintage' | 'noir' = 'none';
 
   render(dt: number): void {
     this.composer.render(dt);

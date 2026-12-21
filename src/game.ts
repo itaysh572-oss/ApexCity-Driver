@@ -13,6 +13,7 @@ import { RACES, type RaceEvent } from './data/races';
 import { Screens, escapeHtml } from './ui/screens';
 import { openChop, openDealer, openGarage, openSpray, openTuning } from './ui/shops';
 import { openPhone } from './ui/phone';
+import { startPhotoMode } from './ui/photo';
 import { openMainMenu, openMap, openPause, openSettings } from './ui/menus';
 import { Tutorial } from './gameplay/tutorial';
 import { FreeRoam } from './gameplay/freeRoam';
@@ -95,6 +96,7 @@ export class Game implements DebugHost {
   police: PoliceSystem | null = null;
   audio = new AudioSystem();
   menuMode = false;
+  photo: { update: (dt: number) => void } | null = null;
   suppressSave = false;
   tutorial: Tutorial | null = null;
   freeRoam: FreeRoam | null = null;
@@ -284,6 +286,11 @@ export class Game implements DebugHost {
     cabin.position.set(0, 1.25, -0.3);
     g.add(body, cabin);
     registerCarModel(id, g);
+  }
+
+  startPhotoMode(): void {
+    this.screens.close();
+    startPhotoMode(this);
   }
 
   showMainMenu(): void {
@@ -1100,7 +1107,9 @@ export class Game implements DebugHost {
         if (dealer) this.teleport(dealer.x, dealer.z);
       }
     }
-    if (this.menuMode && this.city) {
+    if (this.photo) {
+      this.photo.update(dt);
+    } else if (this.menuMode && this.city) {
       // main menu flyover: a slow orbit around downtown
       this.menuT += dt;
       const a = this.menuT * 0.035 + 0.8;
@@ -1138,7 +1147,7 @@ export class Game implements DebugHost {
   }
 
   private updateHud(dt: number): void {
-    this.hud.setVisible(!this.menuMode);
+    this.hud.setVisible(!this.menuMode && !this.photo);
     const v = this.player.vehicle;
     this.hud.setDrivingVisible(this.mode === 'car');
     if (this.mode === 'car') this.hud.drawTach(v.rpm, v.spec.redline, v.speed, v.gear, v.boost, v.boostCapacity, v.boosting, v.spec.sound === 'ev');

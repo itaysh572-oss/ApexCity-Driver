@@ -90,3 +90,4 @@ Times are Israel time (UTC+2), taken from the git commit times.
 - 2026-12-21 10:08 Downtown: a glass bus shelter with a bench on one side of most blocks, facing the road.
 - 2026-12-21 10:11 Screenshot camera for downtown by day moved out and up so it shows the skyline instead of the side of one tower.
 - 2026-12-21 10:13 Full 60 s bot run passed (draw calls about 250, triangles up to about 1.2 million in busy views, up from about 570 thousand this morning).
+- 2026-12-21 10:22 Performance: instanced props (trees, awnings, planters, chimneys, containers and the rest) are split into 600 m cells, each culled on its own, instead of one mesh per kind that was always drawn whole. In the 30 s bot run the triangle count fell from about 930 thousand to about 480 thousand with the same number of draw calls. Street lamps stay one mesh each because breaking them uses their index.

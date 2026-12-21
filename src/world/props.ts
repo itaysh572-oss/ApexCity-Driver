@@ -28,6 +28,29 @@ function mergeAll(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   return mergeGeometries(list)!;
 }
 
+/**
+ * Instanced props split into 600 m cells, each its own mesh with a bounding sphere, so the
+ * renderer skips cells that are off screen (one mesh for the whole city was always drawn whole).
+ */
+const CELL = 600;
+function makeChunked(geo: THREE.BufferGeometry, mat: THREE.Material, mats: THREE.Matrix4[], colors?: THREE.Color[], shadow = false): THREE.Object3D {
+  const cells = new Map<string, number[]>();
+  for (let i = 0; i < mats.length; i++) {
+    const e = mats[i]!.elements;
+    const key = `${Math.floor(e[12]! / CELL)},${Math.floor(e[14]! / CELL)}`;
+    let list = cells.get(key);
+    if (!list) cells.set(key, (list = []));
+    list.push(i);
+  }
+  const group = new THREE.Group();
+  for (const list of cells.values()) {
+    const m = makeInstanced(geo, mat, list.map((i) => mats[i]!), colors ? list.map((i) => colors[i]!) : undefined, shadow);
+    m.frustumCulled = true;
+    group.add(m);
+  }
+  return group;
+}
+
 function makeInstanced(geo: THREE.BufferGeometry, mat: THREE.Material, mats: THREE.Matrix4[], colors?: THREE.Color[], shadow = false) {
   const m = new THREE.InstancedMesh(geo, mat, Math.max(1, mats.length));
   m.count = mats.length;
@@ -189,10 +212,10 @@ export class Props {
       }
     }
     const holeGeo = new THREE.CylinderGeometry(0.36, 0.36, 0.02, 16);
-    this.group.add(makeInstanced(holeGeo, new THREE.MeshStandardMaterial({ color: 0x5a5c60, roughness: 0.55, metalness: 0.6, map: manholeTexture(), polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), holeMats));
+    this.group.add(makeChunked(holeGeo, new THREE.MeshStandardMaterial({ color: 0x5a5c60, roughness: 0.55, metalness: 0.6, map: manholeTexture(), polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), holeMats));
     const patchGeo = new THREE.PlaneGeometry(1, 1);
     patchGeo.rotateX(-Math.PI / 2);
-    this.group.add(makeInstanced(patchGeo, new THREE.MeshStandardMaterial({ color: 0x24262a, roughness: 0.97, transparent: true, opacity: 0.55, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), patchMats));
+    this.group.add(makeChunked(patchGeo, new THREE.MeshStandardMaterial({ color: 0x24262a, roughness: 0.97, transparent: true, opacity: 0.55, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), patchMats));
 
     // ---------- Vegetation ----------
     const treeMats: THREE.Matrix4[] = [];
@@ -254,8 +277,8 @@ export class Props {
     ]);
     const barkMat = new THREE.MeshStandardMaterial({ color: 0x5a4130, roughness: 0.9 });
     const leafMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, flatShading: true, vertexColors: true });
-    this.group.add(makeInstanced(trunk, barkMat, treeMats, undefined, true));
-    this.group.add(makeInstanced(crown, leafMat, treeMats, treeCols, true));
+    this.group.add(makeChunked(trunk, barkMat, treeMats, undefined, true));
+    this.group.add(makeChunked(crown, leafMat, treeMats, treeCols, true));
 
     // palm: curved trunk segments + fronds
     const palmTrunk: THREE.BufferGeometry[] = [];
@@ -273,8 +296,8 @@ export class Props {
       f.translate(0.75, 8.8, 0);
       fronds.push(f);
     }
-    this.group.add(makeInstanced(mergeAll(palmTrunk), new THREE.MeshStandardMaterial({ color: 0x7a6248, roughness: 0.9 }), palmMats, undefined, true));
-    this.group.add(makeInstanced(mergeAll(fronds), new THREE.MeshStandardMaterial({ color: 0x3f7a35, roughness: 0.8, side: THREE.DoubleSide }), palmMats, undefined, true));
+    this.group.add(makeChunked(mergeAll(palmTrunk), new THREE.MeshStandardMaterial({ color: 0x7a6248, roughness: 0.9 }), palmMats, undefined, true));
+    this.group.add(makeChunked(mergeAll(fronds), new THREE.MeshStandardMaterial({ color: 0x3f7a35, roughness: 0.8, side: THREE.DoubleSide }), palmMats, undefined, true));
     // pine
     // Pine: three stacked tiers, darker at the bottom of each
     const pine = mergeAll([
@@ -284,8 +307,8 @@ export class Props {
     ]);
     const pineTrunk = new THREE.CylinderGeometry(0.2, 0.3, 2, 5);
     pineTrunk.translate(0, 1, 0);
-    this.group.add(makeInstanced(pine, new THREE.MeshStandardMaterial({ color: 0x2c4a2a, roughness: 0.9, flatShading: true, vertexColors: true }), pineMats, undefined, false));
-    this.group.add(makeInstanced(pineTrunk, barkMat, pineMats));
+    this.group.add(makeChunked(pine, new THREE.MeshStandardMaterial({ color: 0x2c4a2a, roughness: 0.9, flatShading: true, vertexColors: true }), pineMats, undefined, false));
+    this.group.add(makeChunked(pineTrunk, barkMat, pineMats));
 
     // ---------- Containers / tanks / chimneys / rooftop clutter / benches ----------
     const contMats: THREE.Matrix4[] = [];
@@ -373,66 +396,66 @@ export class Props {
     }
     const containerGeo = new THREE.BoxGeometry(2.44, 2.59, 12.2);
     containerGeo.translate(0, 1.3, 0);
-    this.group.add(makeInstanced(containerGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, metalness: 0.3, map: ribbedTexture() }), contMats, contCols, true));
+    this.group.add(makeChunked(containerGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, metalness: 0.3, map: ribbedTexture() }), contMats, contCols, true));
     const tankGeo = new THREE.CylinderGeometry(6, 6, 9, 16);
     tankGeo.translate(0, 4.5, 0);
-    this.group.add(makeInstanced(tankGeo, new THREE.MeshStandardMaterial({ color: 0xd8d8d0, roughness: 0.4, metalness: 0.6 }), tankMats, undefined, true));
+    this.group.add(makeChunked(tankGeo, new THREE.MeshStandardMaterial({ color: 0xd8d8d0, roughness: 0.4, metalness: 0.6 }), tankMats, undefined, true));
     const chimGeo = new THREE.CylinderGeometry(0.9, 1.3, 22, 10);
     chimGeo.translate(0, 11, 0);
-    this.group.add(makeInstanced(chimGeo, new THREE.MeshStandardMaterial({ color: 0x8a5a4a, roughness: 0.9 }), chimMats, undefined, true));
+    this.group.add(makeChunked(chimGeo, new THREE.MeshStandardMaterial({ color: 0x8a5a4a, roughness: 0.9 }), chimMats, undefined, true));
     const antGeo = mergeAll([new THREE.CylinderGeometry(0.15, 0.3, 26, 5).translate(0, 13, 0), new THREE.BoxGeometry(0.8, 0.8, 0.8).translate(0, 26, 0)]);
-    this.group.add(makeInstanced(antGeo, metal, antMats));
+    this.group.add(makeChunked(antGeo, metal, antMats));
     const acGeo = new THREE.BoxGeometry(2.4, 1.4, 1.6);
     acGeo.translate(0, 0.7, 0);
-    this.group.add(makeInstanced(acGeo, new THREE.MeshStandardMaterial({ color: 0x9aa0a6, roughness: 0.6, metalness: 0.4 }), acMats));
+    this.group.add(makeChunked(acGeo, new THREE.MeshStandardMaterial({ color: 0x9aa0a6, roughness: 0.6, metalness: 0.4 }), acMats));
     const heliGeo = new THREE.CylinderGeometry(8, 8, 0.1, 24);
-    this.group.add(makeInstanced(heliGeo, new THREE.MeshStandardMaterial({ map: helipadTexture(), roughness: 0.7 }), heliMats));
+    this.group.add(makeChunked(heliGeo, new THREE.MeshStandardMaterial({ map: helipadTexture(), roughness: 0.7 }), heliMats));
     const bench = mergeAll([new THREE.BoxGeometry(1.8, 0.08, 0.5).translate(0, 0.45, 0), new THREE.BoxGeometry(1.8, 0.5, 0.06).translate(0, 0.75, -0.22), new THREE.BoxGeometry(0.08, 0.45, 0.45).translate(-0.8, 0.22, 0), new THREE.BoxGeometry(0.08, 0.45, 0.45).translate(0.8, 0.22, 0)]);
-    this.group.add(makeInstanced(bench, new THREE.MeshStandardMaterial({ color: 0x6a4a30, roughness: 0.8 }), benchMats));
+    this.group.add(makeChunked(bench, new THREE.MeshStandardMaterial({ color: 0x6a4a30, roughness: 0.8 }), benchMats));
     const fountain = mergeAll([new THREE.CylinderGeometry(4, 4.3, 0.7, 20).translate(0, 0.35, 0), new THREE.CylinderGeometry(0.5, 0.7, 2.4, 10).translate(0, 1.2, 0), new THREE.CylinderGeometry(1.5, 1.2, 0.3, 14).translate(0, 2.4, 0)]);
-    this.group.add(makeInstanced(fountain, new THREE.MeshStandardMaterial({ color: 0xcfc6b5, roughness: 0.7 }), fountainMats, undefined, true));
+    this.group.add(makeChunked(fountain, new THREE.MeshStandardMaterial({ color: 0xcfc6b5, roughness: 0.7 }), fountainMats, undefined, true));
     // Shop awnings: unit width along x (scaled per shop), sloping out from the wall along +z,
     // with a valance hanging at the front edge.
     const awnTop = new THREE.BoxGeometry(1, 0.05, 1.6);
     awnTop.translate(0, 0, 0.8);
     awnTop.rotateX(0.32);
     const awn = mergeAll([awnTop, new THREE.BoxGeometry(1, 0.32, 0.04).translate(0, -0.66, 1.52)]);
-    this.group.add(makeInstanced(awn, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, map: stripeTexture(), side: THREE.DoubleSide }), awnMats, awnCols, true));
+    this.group.add(makeChunked(awn, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, map: stripeTexture(), side: THREE.DoubleSide }), awnMats, awnCols, true));
     // Rooftop water towers: a wooden tank with a conical cap on four steel legs
     const legs: THREE.BufferGeometry[] = [];
     for (const [lx, lz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) legs.push(new THREE.CylinderGeometry(0.09, 0.09, 2.6, 5).translate(lx * 1.05, 1.3, lz * 1.05));
-    this.group.add(makeInstanced(mergeAll([...legs, new THREE.CylinderGeometry(1.7, 1.7, 0.12, 10).translate(0, 2.6, 0)]), metal, wtMats, undefined, true));
+    this.group.add(makeChunked(mergeAll([...legs, new THREE.CylinderGeometry(1.7, 1.7, 0.12, 10).translate(0, 2.6, 0)]), metal, wtMats, undefined, true));
     const tank = mergeAll([new THREE.CylinderGeometry(1.6, 1.6, 2.8, 14).translate(0, 4.05, 0), new THREE.ConeGeometry(1.75, 0.9, 14).translate(0, 5.9, 0)]);
-    this.group.add(makeInstanced(tank, new THREE.MeshStandardMaterial({ color: 0x7a5a3e, roughness: 0.9, map: ribbedTexture() }), wtMats, undefined, true));
+    this.group.add(makeChunked(tank, new THREE.MeshStandardMaterial({ color: 0x7a5a3e, roughness: 0.9, map: ribbedTexture() }), wtMats, undefined, true));
     // Hedges and low garden walls round suburban lots: unit length along z, scaled per side
     // (a plain box, so the stretch along z doesn't distort anything)
     const fence = new THREE.BoxGeometry(0.6, 1.0, 1);
     fence.translate(0, 0.5, 0);
-    this.group.add(makeInstanced(fence, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 }), fenceMats, fenceCols));
+    this.group.add(makeChunked(fence, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 }), fenceMats, fenceCols));
     const planter = new THREE.BoxGeometry(1.0, 0.6, 1.0);
     planter.translate(0, 0.3, 0);
-    this.group.add(makeInstanced(planter, new THREE.MeshStandardMaterial({ color: 0x8c8880, roughness: 0.9 }), planterMats));
+    this.group.add(makeChunked(planter, new THREE.MeshStandardMaterial({ color: 0x8c8880, roughness: 0.9 }), planterMats));
     const shrub = leafCluster(rng, [
       [0, 0.95, 0, 0.45],
       [0.22, 0.85, 0.15, 0.32],
       [-0.2, 0.88, -0.1, 0.34],
     ]);
-    this.group.add(makeInstanced(shrub, new THREE.MeshStandardMaterial({ color: 0x4f7a3a, roughness: 0.85, flatShading: true, vertexColors: true }), planterMats));
+    this.group.add(makeChunked(shrub, new THREE.MeshStandardMaterial({ color: 0x4f7a3a, roughness: 0.85, flatShading: true, vertexColors: true }), planterMats));
     const bin = mergeAll([new THREE.CylinderGeometry(0.28, 0.25, 0.85, 10).translate(0, 0.43, 0), new THREE.CylinderGeometry(0.31, 0.31, 0.06, 10).translate(0, 0.88, 0)]);
-    this.group.add(makeInstanced(bin, new THREE.MeshStandardMaterial({ color: 0x2f3a33, roughness: 0.6, metalness: 0.4 }), binMats));
+    this.group.add(makeChunked(bin, new THREE.MeshStandardMaterial({ color: 0x2f3a33, roughness: 0.6, metalness: 0.4 }), binMats));
     // Loading-bay roller door: ribbed shutter in a frame, a yellow bumper either side
     const shutterGeo = new THREE.BoxGeometry(4.2, 4.0, 0.12).translate(0, 2.0, 0.06);
-    this.group.add(makeInstanced(shutterGeo, new THREE.MeshStandardMaterial({ color: 0x9aa3a8, roughness: 0.55, metalness: 0.5, map: shutterTexture() }), doorMats));
+    this.group.add(makeChunked(shutterGeo, new THREE.MeshStandardMaterial({ color: 0x9aa3a8, roughness: 0.55, metalness: 0.5, map: shutterTexture() }), doorMats));
     const frame = mergeAll([
       new THREE.BoxGeometry(0.25, 4.3, 0.2).translate(-2.22, 2.15, 0.1),
       new THREE.BoxGeometry(0.25, 4.3, 0.2).translate(2.22, 2.15, 0.1),
       new THREE.BoxGeometry(4.7, 0.3, 0.2).translate(0, 4.15, 0.1),
     ]);
-    this.group.add(makeInstanced(frame, new THREE.MeshStandardMaterial({ color: 0x3a3d40, roughness: 0.7 }), doorMats));
+    this.group.add(makeChunked(frame, new THREE.MeshStandardMaterial({ color: 0x3a3d40, roughness: 0.7 }), doorMats));
     const bumpers = mergeAll([new THREE.BoxGeometry(0.35, 1.0, 0.35).translate(-2.6, 0.5, 0.25), new THREE.BoxGeometry(0.35, 1.0, 0.35).translate(2.6, 0.5, 0.25)]);
-    this.group.add(makeInstanced(bumpers, new THREE.MeshStandardMaterial({ color: 0xe0b020, roughness: 0.6 }), doorMats));
+    this.group.add(makeChunked(bumpers, new THREE.MeshStandardMaterial({ color: 0xe0b020, roughness: 0.6 }), doorMats));
     const rchim = mergeAll([new THREE.BoxGeometry(0.7, 1.6, 0.55).translate(0, 0.8, 0), new THREE.BoxGeometry(0.82, 0.14, 0.67).translate(0, 1.6, 0), new THREE.CylinderGeometry(0.1, 0.1, 0.3, 6).translate(0.15, 1.82, 0)]);
-    this.group.add(makeInstanced(rchim, new THREE.MeshStandardMaterial({ color: 0x8e4a3a, roughness: 0.9 }), rchimMats, undefined, true));
+    this.group.add(makeChunked(rchim, new THREE.MeshStandardMaterial({ color: 0x8e4a3a, roughness: 0.9 }), rchimMats, undefined, true));
     // Bus shelter, open towards local +z (the road): posts, roof, bench, glass back and side panels
     const stopFrame = mergeAll([
       new THREE.BoxGeometry(3.4, 0.1, 1.6).translate(0, 2.45, 0.1),
@@ -442,14 +465,14 @@ export class Props {
       new THREE.BoxGeometry(0.08, 2.45, 0.08).translate(1.65, 1.22, 0.6),
       new THREE.BoxGeometry(2.4, 0.07, 0.4).translate(0, 0.48, -0.35),
     ]);
-    this.group.add(makeInstanced(stopFrame, new THREE.MeshStandardMaterial({ color: 0x40464e, roughness: 0.5, metalness: 0.6 }), stopMats, undefined, true));
+    this.group.add(makeChunked(stopFrame, new THREE.MeshStandardMaterial({ color: 0x40464e, roughness: 0.5, metalness: 0.6 }), stopMats, undefined, true));
     const stopGlass = mergeAll([
       new THREE.BoxGeometry(3.3, 1.9, 0.03).translate(0, 1.25, -0.62),
       new THREE.BoxGeometry(0.03, 1.9, 1.1).translate(-1.65, 1.25, -0.05),
     ]);
-    this.group.add(makeInstanced(stopGlass, new THREE.MeshStandardMaterial({ color: 0x9fc4d8, roughness: 0.1, metalness: 0.2, transparent: true, opacity: 0.35, depthWrite: false }), stopMats));
+    this.group.add(makeChunked(stopGlass, new THREE.MeshStandardMaterial({ color: 0x9fc4d8, roughness: 0.1, metalness: 0.2, transparent: true, opacity: 0.35, depthWrite: false }), stopMats));
     const mailbox = mergeAll([new THREE.BoxGeometry(0.08, 1.0, 0.08).translate(0, 0.5, 0), new THREE.BoxGeometry(0.28, 0.26, 0.5).translate(0, 1.1, 0)]);
-    this.group.add(makeInstanced(mailbox, new THREE.MeshStandardMaterial({ color: 0x2b4b7a, roughness: 0.5, metalness: 0.3 }), mailMats));
+    this.group.add(makeChunked(mailbox, new THREE.MeshStandardMaterial({ color: 0x2b4b7a, roughness: 0.5, metalness: 0.3 }), mailMats));
   }
 
   setNight(night: number): void {

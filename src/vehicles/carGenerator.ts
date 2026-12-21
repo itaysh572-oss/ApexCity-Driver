@@ -252,12 +252,41 @@ function buildTemplate(def: CarDef): Template {
     lower.push([zf - 0.3, bottom]);
   }
   // Cabin (greenhouse) profile
-  const cabin: [number, number][] = [
+  let cabin: [number, number][] = [
     [zcf, beltY - 0.02],
     [zcf - wsLen, roofY],
     [zcr + rwLen, roofY],
     [zcr, beltY - 0.02],
   ];
+  if (style !== 'bus' && style !== 'van' && style !== 'truck') {
+    // rounded greenhouse: the windscreen and rear window curve into a slightly arched roof
+    const quad = (a: [number, number], c: [number, number], b: [number, number], n: number, out: [number, number][]) => {
+      for (let i = 1; i <= n; i++) {
+        const t = i / n;
+        const u = 1 - t;
+        out.push([u * u * a[0] + 2 * u * t * c[0] + t * t * b[0], u * u * a[1] + 2 * u * t * c[1] + t * t * b[1]]);
+      }
+    };
+    const A: [number, number] = [zcf, beltY - 0.02];
+    const T1: [number, number] = [zcf - wsLen, roofY];
+    const T2: [number, number] = [zcr + rwLen, roofY];
+    const Bk: [number, number] = [zcr, beltY - 0.02];
+    const roofLen = T1[0] - T2[0];
+    const r = Math.max(0.08, Math.min(0.32, roofLen * 0.28));
+    const crown = Math.min(0.05, roofLen * 0.03);
+    const lerp2 = (p: [number, number], q2: [number, number], t: number): [number, number] => [p[0] + (q2[0] - p[0]) * t, p[1] + (q2[1] - p[1]) * t];
+    const pts: [number, number][] = [A];
+    const P1 = lerp2(A, T1, 0.8);
+    pts.push(P1);
+    const R1: [number, number] = [T1[0] - r, roofY + crown * 0.6];
+    quad(P1, T1, R1, 4, pts);
+    const R2: [number, number] = [T2[0] + r, roofY + crown * 0.6];
+    quad(R1, [(R1[0] + R2[0]) / 2, roofY + crown * 1.4], R2, 4, pts);
+    const P2 = lerp2(Bk, T2, 0.78);
+    quad(R2, T2, P2, 4, pts);
+    pts.push(Bk);
+    cabin = pts;
+  }
 
   const bevel = style === 'bus' || style === 'van' ? 0.05 : 0.1;
   // the extrusion bevel pushes the nose and tail faces out by bevelSize: lamps and plates sit on that surface

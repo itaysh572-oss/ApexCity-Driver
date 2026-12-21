@@ -4,6 +4,8 @@ import {
   EffectComposer,
   EffectPass,
   HueSaturationEffect,
+  NormalPass,
+  SSAOEffect,
   RenderPass,
   SMAAEffect,
   ToneMappingEffect,
@@ -26,13 +28,14 @@ export interface GraphicsSettings {
   pedDensity: number;
   resolutionScale: number;
   antialias: boolean;
+  ao: boolean; // screen-space ambient occlusion (extra normal pass, so ultra only)
 }
 
 export const PRESETS: Record<QualityPreset, GraphicsSettings> = {
-  low: { preset: 'low', shadows: false, shadowRes: 1024, bloom: false, postFx: false, drawDistance: 500, trafficDensity: 0.5, pedDensity: 0.5, resolutionScale: 0.75, antialias: false },
-  medium: { preset: 'medium', shadows: true, shadowRes: 1024, bloom: true, postFx: true, drawDistance: 750, trafficDensity: 0.8, pedDensity: 0.8, resolutionScale: 1, antialias: true },
-  high: { preset: 'high', shadows: true, shadowRes: 2048, bloom: true, postFx: true, drawDistance: 1000, trafficDensity: 1, pedDensity: 1, resolutionScale: 1, antialias: true },
-  ultra: { preset: 'ultra', shadows: true, shadowRes: 4096, bloom: true, postFx: true, drawDistance: 1400, trafficDensity: 1.25, pedDensity: 1.25, resolutionScale: 1.25, antialias: true },
+  low: { preset: 'low', ao: false, shadows: false, shadowRes: 1024, bloom: false, postFx: false, drawDistance: 500, trafficDensity: 0.5, pedDensity: 0.5, resolutionScale: 0.75, antialias: false },
+  medium: { preset: 'medium', ao: false, shadows: true, shadowRes: 1024, bloom: true, postFx: true, drawDistance: 750, trafficDensity: 0.8, pedDensity: 0.8, resolutionScale: 1, antialias: true },
+  high: { preset: 'high', ao: false, shadows: true, shadowRes: 2048, bloom: true, postFx: true, drawDistance: 1000, trafficDensity: 1, pedDensity: 1, resolutionScale: 1, antialias: true },
+  ultra: { preset: 'ultra', ao: true, shadows: true, shadowRes: 4096, bloom: true, postFx: true, drawDistance: 1400, trafficDensity: 1.25, pedDensity: 1.25, resolutionScale: 1.25, antialias: true },
 };
 
 export function autoPreset(renderer: THREE.WebGLRenderer): QualityPreset {
@@ -56,6 +59,8 @@ export class Graphics {
   private renderPass: RenderPass;
   private effectPass: EffectPass;
   private plainPass: EffectPass;
+  private normalPass: NormalPass | null = null;
+  private aoPass: EffectPass | null = null;
 
   constructor(
     public renderer: THREE.WebGLRenderer,
@@ -81,8 +86,33 @@ export class Graphics {
     this.apply();
   }
 
+  /** Built the first time AO is switched on: a normal pass and an SSAO pass right after the scene. */
+  private ensureAo(): void {
+    if (this.aoPass) return;
+    this.normalPass = new NormalPass(this.scene, this.camera);
+    const ssao = new SSAOEffect(this.camera, this.normalPass.texture, {
+      samples: 9,
+      rings: 4,
+      radius: 0.08,
+      intensity: 1.6,
+      luminanceInfluence: 0.6,
+      distanceScaling: true,
+      worldDistanceThreshold: 60,
+      worldDistanceFalloff: 20,
+      worldProximityThreshold: 1.2,
+      worldProximityFalloff: 0.6,
+      resolutionScale: 0.5,
+    } as ConstructorParameters<typeof SSAOEffect>[2]);
+    this.aoPass = new EffectPass(this.camera, ssao);
+    this.composer.addPass(this.normalPass, 1);
+    this.composer.addPass(this.aoPass, 2);
+  }
+
   apply(): void {
     const s = this.settings;
+    if (s.ao) this.ensureAo();
+    if (this.normalPass) this.normalPass.enabled = s.ao;
+    if (this.aoPass) this.aoPass.enabled = s.ao;
     this.effectPass.enabled = s.postFx;
     this.plainPass.enabled = !s.postFx;
     this.bloom.blendMode.opacity.value = s.bloom ? 1 : 0;

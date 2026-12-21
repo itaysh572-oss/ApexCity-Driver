@@ -377,6 +377,79 @@ export class Game implements DebugHost {
   }
   private ghostPoliceDone = false;
 
+  private preStepVel = new THREE.Vector3();
+  private dentQuat = new THREE.Quaternion();
+  private dented: THREE.Mesh[] = [];
+  private dentedFor: CarEntity | null = null;
+
+  /**
+   * Push the player's body panels in where it hit something. The car's own copy of the body
+   * geometry is made on the first dent (templates are shared between cars) and given back on repair.
+   */
+  dentPlayer(strength: number): void {
+    const c = this.player;
+    if (this.dentedFor !== c) {
+      this.dented = [];
+      this.dentedFor = c;
+    }
+    const d = this.preStepVel.clone().setY(0);
+    if (d.lengthSq() < 1) return;
+    d.normalize();
+    const B = c.visual.def.body;
+    // the point on the body's outline in the direction of travel (local space)
+    const sx = Math.abs(d.x) > 1e-3 ? B.width / 2 / Math.abs(d.x) : Infinity;
+    const sz = Math.abs(d.z) > 1e-3 ? B.length / 2 / Math.abs(d.z) : Infinity;
+    const s = Math.min(sx, sz);
+    const hit = new THREE.Vector3(d.x * s, B.height * 0.45 - B.wheelRadius * 0.2, d.z * s);
+    const R = 0.75 + strength * 0.5;
+    const depth = 0.05 + strength * 0.18;
+    const tmp = new THREE.Vector3();
+    c.visual.bodyGroup.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || m.material !== c.visual.bodyMat) return;
+      if (!m.userData.origGeo) {
+        m.userData.origGeo = m.geometry;
+        m.geometry = m.geometry.clone();
+        this.dented.push(m);
+      }
+      const pos = m.geometry.attributes.position as THREE.BufferAttribute;
+      const orig = (m.userData.origGeo as THREE.BufferGeometry).attributes.position as THREE.BufferAttribute;
+      let moved = false;
+      for (let i = 0; i < pos.count; i++) {
+        tmp.fromBufferAttribute(pos, i).applyMatrix4(m.matrix);
+        const dist = tmp.distanceTo(hit);
+        if (dist > R) continue;
+        const k = (1 - dist / R) ** 2 * depth;
+        const nx = pos.getX(i) - d.x * k;
+        const nz = pos.getZ(i) - d.z * k;
+        const ny = pos.getY(i) - k * 0.3;
+        // never more than 30 cm from the undamaged shape
+        const ox = orig.getX(i);
+        const oy = orig.getY(i);
+        const oz = orig.getZ(i);
+        const off = Math.hypot(nx - ox, ny - oy, nz - oz);
+        const f = off > 0.3 ? 0.3 / off : 1;
+        pos.setXYZ(i, ox + (nx - ox) * f, oy + (ny - oy) * f, oz + (nz - oz) * f);
+        moved = true;
+      }
+      if (moved) {
+        pos.needsUpdate = true;
+        m.geometry.computeVertexNormals();
+      }
+    });
+  }
+
+  /** Repairs give the car its undented body back. */
+  private undentPlayer(): void {
+    for (const m of this.dented) {
+      if (!m.userData.origGeo) continue;
+      m.geometry.dispose();
+      m.geometry = m.userData.origGeo as THREE.BufferGeometry;
+      delete m.userData.origGeo;
+    }
+    this.dented = [];
+  }
+
   /** Damage shows on the player's car: duller, dirtier paint and engine smoke when it's badly hurt. */
   private updateDamageLook(dt: number): void {
     const c = this.player;
@@ -385,6 +458,7 @@ export class Game implements DebugHost {
       this.damageMatFor = c;
       this.damageMat = null;
     }
+    if (dmg < 1 && this.dented.length && this.dentedFor === c) this.undentPlayer();
     if (dmg > 15 && !this.damageMat) {
       // give this car its own copy of the paint so the damage doesn't spread to other cars
       const own = c.visual.bodyMat.clone();
@@ -591,6 +665,11 @@ export class Game implements DebugHost {
     }
     for (const s of this.systems) s.fixedUpdate?.(dt);
     this.race?.fixedUpdate(dt);
+    {
+      // remember where the player's car was heading just before the step, for dents
+      const lv = p.body.linvel();
+      this.preStepVel.set(lv.x, lv.y, lv.z).applyQuaternion(this.dentQuat.copy(p.currQuat).invert());
+    }
     this.physics.step(this.eventQueue);
     p.postStep(dt);
     this.race?.postStep(dt);
@@ -647,6 +726,7 @@ export class Game implements DebugHost {
       if (g > 20) this.race?.crash();
       if (g > 15) {
         this.player.vehicle.damage = Math.min(100, this.player.vehicle.damage + (g - 15) * 0.15);
+        this.dentPlayer(Math.min(1, (g - 15) / 45));
         this.rig.shake = Math.min(0.8, this.rig.shake + g * 0.004);
       }
     }
@@ -1859,6 +1939,13 @@ export class Game implements DebugHost {
     this.profile.tokens = [];
     this.profile.stuntJumps = [];
     this.billboards?.restore();
+    // dents: a hit deforms the body, a repair restores it
+    this.preStepVel.set(0, 0, 20);
+    this.dentPlayer(1);
+    if (!this.dented.length) fails.push('a hard hit left no dent');
+    this.player.vehicle.damage = 0;
+    this.updateDamageLook(1 / 60);
+    if (this.dented.length) fails.push('repair did not remove the dent');
     return fails;
   }
   lastExtrasInfo = '';

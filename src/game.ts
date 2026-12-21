@@ -706,8 +706,25 @@ export class Game implements DebugHost {
     const steps = Math.round(seconds / FIXED_DT);
     for (let i = 0; i < steps; i++) {
       this.fixedStep(FIXED_DT);
-      if (i % 6 === 0) for (const s of this.systems) s.update?.(FIXED_DT * 6);
+      if (i % 6 === 0) {
+        for (const s of this.systems) s.update?.(FIXED_DT * 6);
+        this.followCameraRough();
+      }
     }
+    this.rig.snap();
+  }
+
+  /** Simulated time has no render frames, so keep the camera roughly behind the player for visibility checks. */
+  private followCameraRough(): void {
+    const t = this.playerFocus();
+    const q = this.mode === 'car' ? this.player.vehicle.currQuat : null;
+    const fwd = q ? new THREE.Vector3(0, 0, 1).applyQuaternion(q) : new THREE.Vector3(0, 0, 1);
+    fwd.y = 0;
+    if (fwd.lengthSq() < 1e-6) fwd.set(0, 0, 1);
+    fwd.normalize();
+    this.camera.position.set(t.x - fwd.x * 8, t.y + 3, t.z - fwd.z * 8);
+    this.camera.lookAt(t.x + fwd.x * 10, t.y + 1, t.z + fwd.z * 10);
+    this.camera.updateMatrixWorld();
   }
 
   playerInput(dt: number): VehicleInput {
@@ -1921,9 +1938,22 @@ export class Game implements DebugHost {
     let evadeInfo = '';
     for (let attempt = 0; attempt < 2 && pol.stars > 0; attempt++) {
       const q = this.playerFocus();
-      this.teleport(q.x + (q.x > 0 ? -900 : 900), q.z + attempt * 400);
-      for (let i = 0; i < 40 && pol.stars > 0; i++) this.simulate(1);
-      evadeInfo += `[try ${attempt + 1}: stars ${pol.stars}, mode ${pol.heat.mode}, units ${pol.units.length}] `;
+      const ls = pol.heat.lastSeen;
+      // hide 900 m from where they last saw us
+      this.teleport(ls.x + (ls.x > q.x - 1 ? -900 : 900), ls.z + attempt * 300);
+      let spotted = '';
+      for (let i = 0; i < 40 && pol.stars > 0; i++) {
+        this.simulate(1);
+        if (!spotted && (pol.heat.mode as string) === 'chase') {
+          const pp = this.playerFocus();
+          const near = pol.units.map((u) => {
+            const t = u.ent.vehicle.body.translation();
+            return `${u.kind}${Math.round(Math.hypot(t.x - pp.x, t.z - pp.z))}${u.seesPlayer ? 'S' : ''}`;
+          });
+          spotted = ` spotted at ${i}s by ${near.join(',')}, lastSeen ${Math.round(Math.hypot(ls.x - pp.x, ls.z - pp.z))} m away`;
+        }
+      }
+      evadeInfo += `[try ${attempt + 1}: stars ${pol.stars}, mode ${pol.heat.mode}, units ${pol.units.length}${spotted}] `;
       if (pol.stars > 0) {
         pol.clearAll();
         pol.heat.mode = 'search';

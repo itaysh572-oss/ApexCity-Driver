@@ -197,6 +197,10 @@ export class TrafficSystem {
       if (path.length < 2) continue;
       const idx = this.rng.int(0, path.length - 2);
       const a = path[idx]!;
+      // the ring test above uses the edge's midpoint; a long edge can still put the spawn point
+      // right on the player (a kinematic car inside the player's car launches it into the air)
+      const da = Math.hypot(a.x - p.x, a.z - p.z);
+      if (da < Math.max(12, minD * 0.5)) continue;
       if (avoidView && this.inView(a.x, a.y, a.z) && d < 220) continue;
       // keep spacing
       if (this.cars.some((c) => (c.pos.x - a.x) ** 2 + (c.pos.z - a.z) ** 2 < 144)) continue;

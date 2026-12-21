@@ -66,7 +66,7 @@ export function setPaintNight(night: number): void {
   lastNight = night;
   for (const m of paintCache.values()) {
     m.envMapIntensity = 1.2 + night * 7;
-    m.emissiveIntensity = night * 0.1;
+    m.emissiveIntensity = night * 0.16;
   }
 }
 

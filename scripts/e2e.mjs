@@ -122,7 +122,7 @@ try {
         if (g.prepareShot) await g.prepareShot(n);
       }, name);
       await sleep(300);
-      await page.screenshot({ path: `${OUT}/${name}.png` });
+      await page.screenshot({ path: `${OUT}/${name}.png`, timeout: 120000 });
       console.log('shot', name);
     }
   }

@@ -53,7 +53,7 @@ export interface Profile {
   tokens: number[]; // collected token ids
   stuntJumps: number[];
   billboards: number[];
-  stats: { racesWon: number; racesEntered: number; distanceKm: number; topSpeed: number; carsStolen: number; bestDrift: number; speedCams: Record<number, number> };
+  stats: { racesWon: number; racesEntered: number; distanceKm: number; topSpeed: number; carsStolen: number; bestDrift: number; speedCams: Record<number, number>; jobsDone: number; jobEarnings: number };
   tutorial: { step: number; done: boolean };
   settings: Settings;
   hour: number;
@@ -117,7 +117,7 @@ export function newProfile(): Profile {
     tokens: [],
     stuntJumps: [],
     billboards: [],
-    stats: { racesWon: 0, racesEntered: 0, distanceKm: 0, topSpeed: 0, carsStolen: 0, bestDrift: 0, speedCams: {} },
+    stats: { racesWon: 0, racesEntered: 0, distanceKm: 0, topSpeed: 0, carsStolen: 0, bestDrift: 0, speedCams: {}, jobsDone: 0, jobEarnings: 0 },
     tutorial: { step: 0, done: false },
     settings: { ...DEFAULT_SETTINGS },
     hour: 17.6,

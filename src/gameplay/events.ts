@@ -382,6 +382,8 @@ export class Events {
     if (ok) {
       const cash = pay ?? a.reward;
       g.profile.cash += cash;
+      g.profile.stats.jobsDone++;
+      g.profile.stats.jobEarnings += cash;
       g.addRep(Math.round(30 + cash / 40));
       g.audio.cash();
       this.completed++;

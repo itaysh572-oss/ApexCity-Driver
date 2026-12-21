@@ -39,6 +39,7 @@ export function openPhone(game: Game, tab: PhoneTab = 'messages'): void {
       ['Apex rivals beaten', `${p.apex.beaten.length} / 10`],
       ['Cars owned', `${p.garage.length} / ${p.garageSlots}`],
       ['Cars stolen', `${s.carsStolen}`],
+      ['Side jobs done', `${s.jobsDone ?? 0} (${formatMoney(s.jobEarnings ?? 0)} earned)`],
       ['Distance driven', `${s.distanceKm.toFixed(1)} km`],
       ['Top speed', `${Math.round(s.topSpeed)} km/h`],
       ['Apex Tokens', `${p.tokens.length} / 30`],

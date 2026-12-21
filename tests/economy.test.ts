@@ -91,6 +91,8 @@ describe('save / load', () => {
     expect(q.cash).toBe(777);
     expect(q.garage[0]!.tuning.brakeBias).toBeDefined();
     expect(q.settings.assistPreset).toBe('realistic');
+    expect(q.stats.jobsDone).toBe(0); // stats added later default in
+    expect(q.settings.speedBlur).toBe(true);
   });
   test('rejects saves from the future and garbage', () => {
     expect(() => migrate({ version: 999 })).toThrow();

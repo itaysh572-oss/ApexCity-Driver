@@ -21,3 +21,4 @@ One line per decision: what was decided and why.
 - 2026-12-21 Hot car jobs pay a 6% bonus on top of the normal chop shop value and pick cheaper cars at low REP; the first version paid 25% and handed out $50k+ in one job.
 - 2026-12-21 Car meets happen only at night, parked at a meetup or viewpoint, once every 4 minutes per spot, so they reward showing off a build without becoming a cash farm.
 - 2026-12-21 Dynamic resolution only when graphics quality is Auto: under 42 FPS for 2 s the render resolution drops 10% (down to 60%), and creeps back up after 6 s above 57 FPS. A fixed preset chosen by hand is never changed behind the player's back.
+- 2026-12-21 No GitHub release: creating releases is refused for this session (HTTP 403, not permitted for this session type), the same way tag pushes are. The built game is attached to every CI run as the apex-city-game artifact (a zip) instead, and the morning report explains where to download it.

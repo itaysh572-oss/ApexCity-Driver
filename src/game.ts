@@ -2281,6 +2281,8 @@ export class Game implements DebugHost {
     const fails: string[] = [];
     if (!this.traffic || !this.peds) return fails;
     this.calmPolice();
+    if (this.race) this.endRace(); // drivers stay in their cars during races
+    if (this.mode !== 'car') this.boardCar(this.player);
     const v = this.player.vehicle;
     let ped: ReturnType<PedestrianSystem['create']> | null = null;
     for (let i = 0; i < 15 && !ped; i++) {
@@ -2299,7 +2301,7 @@ export class Game implements DebugHost {
         }
       }
     }
-    if (!ped) return ['no driver got out after 15 crashes'];
+    if (!ped) return [`no driver got out after 15 crashes (race ${!!this.race}, peds ${!!this.peds}, angry ${this.angryDrivers}, pending ${this.pendingAngry.length}, mode ${this.mode})`];
     // measure the walk with nothing else moving nearby (passing traffic makes peds dive out of the way)
     for (const c of [...this.traffic.cars]) if (!c.wrecked && Math.hypot(c.pos.x - ped.pos.x, c.pos.z - ped.pos.z) < 40) this.traffic.removeCar(c);
     v.body.setLinvel({ x: 0, y: 0, z: 0 }, true);

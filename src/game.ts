@@ -2511,6 +2511,7 @@ export class Game implements DebugHost {
     else btn.click();
     if (!this.profile.garage.some((c) => c.id === r.carId)) fails.push('pink slip car not added to garage');
     if (!this.profile.apex.beaten.includes(10)) fails.push('rival #10 not marked beaten');
+    if (this.apex.tagCount() < 1) fails.push('no APEX tag wall at the beaten rival spot');
     this.screens.close();
     // the GHOST finale: police join halfway
     const ghost = RIVALS[9]!;

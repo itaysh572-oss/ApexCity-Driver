@@ -16,6 +16,8 @@ export class ApexController {
   private ring: THREE.Mesh;
   private markerRival: Rival | null = null;
   private t = 0;
+  private tags = new THREE.Group();
+  private tagged = new Set<number>();
 
   constructor(private game: Game) {
     const geo = new THREE.CylinderGeometry(7, 7, 60, 32, 1, true);
@@ -26,7 +28,51 @@ export class ApexController {
     this.ring.rotation.x = Math.PI / 2;
     this.marker.add(this.ring);
     game.scene.add(this.marker);
+    game.scene.add(this.tags);
+    this.refreshTags();
     this.deliverMessages();
+  }
+
+  /**
+   * A spray-painted APEX tag on the road at the start line of every rival the player has beaten: the city remembers.
+   * Built from the save, so it is there after a reload.
+   */
+  tagCount(): number {
+    return this.tags.children.length;
+  }
+
+  refreshTags(): void {
+    const g = this.game;
+    const city = g.city?.data;
+    if (!city) return;
+    for (const r of RIVALS) {
+      if (!g.profile.apex.beaten.includes(r.rank) || this.tagged.has(r.rank)) continue;
+      const at = this.markerPos(r);
+      if (!at) continue;
+      this.tagged.add(r.rank);
+      // paint the tag on the asphalt at their start line, reading along the road
+      const n = city.nodes[nearestNode(city, at.x, at.z)]!;
+      const e = city.edges.find((q) => !q.removed && (q.a === n.id || q.b === n.id));
+      let yaw = 0;
+      if (e) {
+        const o = city.nodes[e.a === n.id ? e.b : e.a]!;
+        yaw = Math.atan2(o.x - n.x, o.z - n.z);
+      }
+      const geo = new THREE.PlaneGeometry(11, 3.7);
+      geo.rotateX(-Math.PI / 2);
+      const decal = new THREE.Mesh(
+        geo,
+        new THREE.MeshStandardMaterial({ map: tagTexture(r.rank, r.name), transparent: true, roughness: 0.7, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }),
+      );
+      // 12 m along the road from the node, so it is not under the junction
+      const px = n.x + Math.sin(yaw) * 12;
+      const pz = n.z + Math.cos(yaw) * 12;
+      decal.position.set(px, n.y + 0.08, pz);
+      decal.rotation.y = yaw + Math.PI; // text across the lane, its top pointing down the road: readable when driving toward it
+      decal.renderOrder = 2;
+      decal.receiveShadow = true;
+      this.tags.add(decal);
+    }
   }
 
   /** Start of the rival's race, snapped to the road graph. */
@@ -128,6 +174,7 @@ export class ApexController {
         if (next) pushMessage(p, { from: 'Dex', text: `You just took #${rival.rank}. Next on the list is #${next.rank}, ${next.name}. Win ${next.crewWinsNeeded} of the ${next.crew} races and they'll call you.` }, Date.now());
       }
       this.deliverMessages();
+      this.refreshTags();
       g.save();
     };
     g.screens.open(
@@ -181,4 +228,42 @@ export class ApexController {
     g.teleport(at.x, at.z);
     g.hud.toast(`Debug: ${r.name} ready (REP ${repInfo(p).level})`);
   }
+}
+
+/** Spray-paint style tag: the rank crossed out, the rival's name struck through, "APEX" over it. */
+function tagTexture(rank: number, name: string): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 172;
+  const x = c.getContext('2d')!;
+  x.lineJoin = 'round';
+  x.font = '900 92px Impact, "Arial Black", sans-serif';
+  x.textAlign = 'center';
+  x.textBaseline = 'middle';
+  // drips
+  x.fillStyle = 'rgba(255,43,214,0.8)';
+  for (let i = 0; i < 14; i++) {
+    const dx = 60 + ((i * 137) % 400);
+    x.fillRect(dx, 110, 3, 20 + ((i * 53) % 40));
+  }
+  x.lineWidth = 10;
+  x.strokeStyle = '#141018';
+  x.strokeText('APEX', 256, 80);
+  const grad = x.createLinearGradient(0, 30, 0, 130);
+  grad.addColorStop(0, '#29f0ff');
+  grad.addColorStop(1, '#ff2bd6');
+  x.fillStyle = grad;
+  x.fillText('APEX', 256, 80);
+  x.font = '700 30px "Arial Black", sans-serif';
+  x.fillStyle = '#ffe600';
+  x.fillText(`#${rank} ${name.toUpperCase()}`, 256, 148);
+  x.strokeStyle = '#ffe600';
+  x.lineWidth = 5;
+  x.beginPath();
+  x.moveTo(90, 150);
+  x.lineTo(422, 144);
+  x.stroke();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }

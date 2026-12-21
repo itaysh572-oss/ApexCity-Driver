@@ -240,7 +240,11 @@ export function applySettings(game: Game, key: keyof Settings): void {
   if (key === 'assistPreset' || key === 'manualGears' || key === 'units') game.applyAssists();
   if (key === 'masterVolume' || key === 'musicVolume' || key === 'sfxVolume') game.applyVolumes();
   if (key === 'dayLengthMinutes') game.env.dayLengthMinutes = s.dayLengthMinutes;
-  if (key === 'graphics') game.gfx.setPreset(s.graphics === 'auto' ? game.autoQuality() : (s.graphics as QualityPreset));
+  if (key === 'graphics') {
+    game.gfx.dynamic = s.graphics === 'auto';
+    game.gfx.dynScale = 1;
+    game.gfx.setPreset(s.graphics === 'auto' ? game.autoQuality() : (s.graphics as QualityPreset));
+  }
   if (key === 'trafficDensity' && game.traffic && s.trafficDensity !== null) game.traffic.density = s.trafficDensity;
   if (key === 'showFps') game.setFpsVisible(s.showFps);
 }

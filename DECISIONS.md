@@ -20,3 +20,4 @@ One line per decision: what was decided and why.
 - 2026-12-21 Race payouts doubled (base 450 to 900, per PI point 1.1 to 2.2). With the old numbers the first C-class car took about 25 wins and A-class cars 50 or more; now a win in the starter pays about $1,450 and side jobs (courier, tokens, billboards) are in the same range, so the next class takes 10 to 25 races.
 - 2026-12-21 Hot car jobs pay a 6% bonus on top of the normal chop shop value and pick cheaper cars at low REP; the first version paid 25% and handed out $50k+ in one job.
 - 2026-12-21 Car meets happen only at night, parked at a meetup or viewpoint, once every 4 minutes per spot, so they reward showing off a build without becoming a cash farm.
+- 2026-12-21 Dynamic resolution only when graphics quality is Auto: under 42 FPS for 2 s the render resolution drops 10% (down to 60%), and creeps back up after 6 s above 57 FPS. A fixed preset chosen by hand is never changed behind the player's back.

@@ -208,6 +208,7 @@ export class Game implements DebugHost {
     const q = this.profile.settings.graphics;
     const preset: QualityPreset = (this.params.get('quality') as QualityPreset) || (q === 'auto' ? autoPreset(this.renderer) : q);
     this.gfx = new Graphics(this.renderer, this.scene, this.camera, preset);
+    this.gfx.dynamic = q === 'auto' && !this.params.has('test') && !this.params.has('quality');
 
     let spawn: { pos: THREE.Vector3; yaw: number };
     if (this.params.get('map') === 'test') {
@@ -1086,6 +1087,7 @@ export class Game implements DebugHost {
     this.last = now;
     dt = Math.min(dt, 0.1);
     this.fps = this.fps * 0.95 + (1 / Math.max(dt, 1e-3)) * 0.05;
+    if (!this.paused && !this.screens?.isOpen && this.frame > 120) this.gfx.adapt(dt, this.fps);
     this.input.poll();
     this.handleGlobalKeys(dt);
     if (!this.paused) {
@@ -1273,7 +1275,7 @@ export class Game implements DebugHost {
       const h = Math.floor(this.env.hour);
       const m = Math.floor((this.env.hour - h) * 60);
       this.clockEl.textContent = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}  ${this.env.weather.toUpperCase()}`;
-      if (this.fpsEl) this.fpsEl.textContent = `${Math.round(this.fps)} FPS · ${this.renderer.info.render.calls} draws`;
+      if (this.fpsEl) this.fpsEl.textContent = `${Math.round(this.fps)} FPS · ${this.renderer.info.render.calls} draws${this.gfx.dynScale < 1 ? ` · res ${Math.round(this.gfx.dynScale * 100)}%` : ''}`;
       this.debug.update();
     }
   }
@@ -2153,6 +2155,9 @@ export class Game implements DebugHost {
   async prepareShot(name: string): Promise<void> {
     this.autopilot = null;
     this.freeCam = null;
+    // screenshots show the game after the tutorial, with the clock and district up to date
+    this.profile.tutorial.done = true;
+    this.hud.setObjective('');
     const set = (h: number, w: WeatherKind) => {
       this.setHour(h);
       this.setWeather(w);
@@ -2286,6 +2291,7 @@ export class Game implements DebugHost {
         break;
     }
     this.env.updateEnvMap();
+    this.frame = Math.ceil(this.frame / 15) * 15 - 1; // next tick refreshes the clock and district name
     if (name === 'stunt') {
       // keep the car frozen in the air: render only
       for (let i = 0; i < 4; i++) this.tick();

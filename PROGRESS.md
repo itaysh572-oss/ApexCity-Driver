@@ -32,3 +32,5 @@ Times are Israel time (UTC+2), taken from the git commit times.
 - 2026-12-21 04:40 Graphics: terrain vertex colours were written as linear values, which washed the grass and hills out to a pale mint; they are now converted from sRGB, so grass is green, sand is sand and rock is rock.
 
 - 2026-12-21 05:00 M3 finished: dents (a hard hit pushes the body panels in where the car was heading, at most 30 cm, on the car's own copy of the body geometry; a repair restores it; e2e checks both) and screen-space ambient occlusion on the Ultra preset (normal pass + SSAO at half resolution).
+- 2026-12-21 05:25 Performance: dynamic resolution on Auto quality (shown in the FPS overlay), HUD writes to the DOM only on change. Screenshots now show the game after the tutorial with the clock and district current.
+

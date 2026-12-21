@@ -108,6 +108,36 @@ export class Graphics {
     this.composer.addPass(this.aoPass, 2);
   }
 
+  /** Dynamic resolution: 1 = the preset's own scale; lowered when frames are slow (auto quality only). */
+  dynScale = 1;
+  dynamic = false;
+  private slowT = 0;
+  private fastT = 0;
+  /** Called every frame with the smoothed frame rate. Returns true when the resolution changed. */
+  adapt(dt: number, fps: number): boolean {
+    if (!this.dynamic) return false;
+    if (fps < 42) {
+      this.slowT += dt;
+      this.fastT = 0;
+    } else if (fps > 57) {
+      this.fastT += dt;
+      this.slowT = 0;
+    } else {
+      this.slowT = Math.max(0, this.slowT - dt);
+      this.fastT = Math.max(0, this.fastT - dt);
+    }
+    let next = this.dynScale;
+    if (this.slowT > 2 && this.dynScale > 0.6) next = Math.max(0.6, this.dynScale - 0.1);
+    else if (this.fastT > 6 && this.dynScale < 1) next = Math.min(1, this.dynScale + 0.05);
+    if (next === this.dynScale) return false;
+    this.dynScale = next;
+    this.slowT = 0;
+    this.fastT = 0;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2) * this.settings.resolutionScale * this.dynScale);
+    this.resize();
+    return true;
+  }
+
   apply(): void {
     const s = this.settings;
     if (s.ao) this.ensureAo();
@@ -117,7 +147,7 @@ export class Graphics {
     this.plainPass.enabled = !s.postFx;
     this.bloom.blendMode.opacity.value = s.bloom ? 1 : 0;
     this.renderer.shadowMap.enabled = s.shadows;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2) * s.resolutionScale);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2) * s.resolutionScale * this.dynScale);
     this.resize();
   }
 

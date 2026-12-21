@@ -375,6 +375,37 @@ export class Game implements DebugHost {
   }
   private ghostPoliceDone = false;
 
+  drafting = false;
+  private draftT = 0;
+  /**
+   * Slipstream: tucked in 4 to 25 m behind a car at speed, the player's nitro refills and the air
+   * drag drops a little. Racers and traffic both count.
+   */
+  private updateDraft(dt: number): void {
+    const v = this.player.vehicle;
+    let on = false;
+    if (this.mode === 'car' && v.kmh > 70) {
+      const t = v.body.translation();
+      const f = new THREE.Vector3(0, 0, 1).applyQuaternion(v.currQuat);
+      const others = [...this.trafficObstacleList(), ...(this.race?.racerObstacles(null) ?? [])];
+      for (const o of others) {
+        const dx = o.x - t.x;
+        const dz = o.z - t.z;
+        const along = dx * f.x + dz * f.z;
+        if (along < 4 || along > 25) continue;
+        if (Math.abs(-dx * f.z + dz * f.x) > 1.6) continue;
+        if (o.vx * f.x + o.vz * f.z < 12) continue; // only a moving car makes a slipstream
+        on = true;
+        break;
+      }
+    }
+    this.draftT = on ? Math.min(1, this.draftT + dt * 2) : Math.max(0, this.draftT - dt * 3);
+    this.drafting = this.draftT > 0.5;
+    v.draftFactor = 1 - 0.3 * this.draftT;
+    if (this.drafting) v.boost = Math.min(v.boostCapacity, v.boost + BALANCE.boost.draftGainPerSec * dt);
+    this.hud.setDraft(this.drafting);
+  }
+
   private preStepVel = new THREE.Vector3();
   private dentQuat = new THREE.Quaternion();
   private dented: THREE.Mesh[] = [];
@@ -1113,6 +1144,7 @@ export class Game implements DebugHost {
           this.profile.stats.topSpeed = Math.max(this.profile.stats.topSpeed, v.kmh);
         }
       }
+      this.updateDraft(dt);
       this.updateWaypoint(dt);
     }
     this.render(dt);
@@ -2029,6 +2061,35 @@ export class Game implements DebugHost {
     return fails;
   }
   lastEventsInfo = '';
+
+  /** e2e: tucked in behind a moving car the player drafts and gains nitro; off to the side, no. */
+  testDraft(): string[] {
+    const fails: string[] = [];
+    const c = this.traffic?.cars.find((x) => !x.wrecked);
+    if (!c) return fails;
+    const v = this.player.vehicle;
+    const place = (side: number) => {
+      const fx = Math.sin(c.yaw);
+      const fz = Math.cos(c.yaw);
+      v.reset(new THREE.Vector3(c.pos.x - fx * 10 - fz * side, c.pos.y + 0.8, c.pos.z - fz * 10 + fx * side), c.yaw);
+      v.body.setLinvel({ x: fx * 24, y: 0, z: fz * 24 }, true);
+      v.postStep(0);
+      v.speed = 24;
+    };
+    const speed0 = c.speed;
+    c.speed = 22;
+    place(0);
+    v.boost = 0;
+    for (let i = 0; i < 10; i++) this.updateDraft(0.1);
+    if (!this.drafting) fails.push('no slipstream right behind a moving car');
+    if (!(v.boost > 0)) fails.push('slipstream gave no nitro');
+    place(6);
+    for (let i = 0; i < 10; i++) this.updateDraft(0.1);
+    if (this.drafting) fails.push('slipstream while 6 m to the side');
+    c.speed = speed0;
+    v.draftFactor = 1;
+    return fails;
+  }
 
   /** e2e: the on-screen controls drive the car (GAS button, then the steering pad). */
   testTouch(): string[] {

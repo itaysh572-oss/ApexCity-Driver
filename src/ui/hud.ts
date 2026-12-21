@@ -35,6 +35,7 @@ export class Hud {
       <div class="hud-radio"></div>
       <div class="hud-toast"></div>
       <div class="hud-assist"></div>
+      <div class="hud-draft">SLIPSTREAM</div>
       <div class="hud-phone"></div>
       <canvas class="hud-tach" width="440" height="440"></canvas>`;
     parent.appendChild(this.root);
@@ -52,6 +53,14 @@ export class Hud {
     this.radioEl = this.root.querySelector('.hud-radio')!;
     this.assistEl = this.root.querySelector('.hud-assist')!;
     this.phoneEl = this.root.querySelector('.hud-phone')!;
+    this.draftEl = this.root.querySelector('.hud-draft')!;
+  }
+  private draftEl: HTMLDivElement;
+  private draftOn = false;
+  setDraft(on: boolean): void {
+    if (on === this.draftOn) return;
+    this.draftOn = on;
+    this.draftEl.classList.toggle('on', on);
   }
 
   setVisible(v: boolean): void {

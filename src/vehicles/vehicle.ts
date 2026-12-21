@@ -104,6 +104,8 @@ export class Vehicle {
   driftAngle = 0; // chassis slip angle (rad), signed
   drifting = false;
   grounded = false;
+  /** Air drag multiplier: below 1 in another car's slipstream. */
+  draftFactor = 1;
   wheelsOnGround = 0;
   speed = 0; // forward speed m/s (signed)
   /** extra lateral grip multiplier for weather (rain < 1) */
@@ -562,7 +564,7 @@ export class Vehicle {
     // ---------- Aero ----------
     const v2 = speedAbs * speedAbs;
     if (speedAbs > 0.1) {
-      const dragF = spec.drag * v2 * dt;
+      const dragF = spec.drag * this.draftFactor * v2 * dt;
       body.applyImpulse({ x: (-_vel.x / speedAbs) * dragF, y: (-_vel.y / speedAbs) * dragF, z: (-_vel.z / speedAbs) * dragF }, true);
     }
     if (this.wheelsOnGround > 0) {

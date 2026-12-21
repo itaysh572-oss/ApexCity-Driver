@@ -89,7 +89,7 @@ export function openMap(game: Game): void {
   if (!map) return;
   const panel = game.screens.open(
     `<div class="maphead"><h2>MAP</h2><span class="muted">Click: set GPS · Right click: clear · Drag: move · Wheel: zoom · M/Esc: close</span></div><canvas class="fullmap"></canvas>
-     <div class="legend"><span style="color:#7dffa5">■ Safehouse</span><span style="color:#29f0ff">■ Dealer</span><span style="color:#ffd000">■ Tuning</span><span style="color:#ff7a1a">■ Spray</span><span style="color:#ff3355">■ Chop shop</span><span style="color:#d24bff">⚑ Race</span><span style="color:#ff8a1a">★ Rival</span><span style="color:#ff2bd6">★ GPS</span></div>`,
+     <div class="legend"><span style="color:#7dffa5">■ Safehouse</span><span style="color:#29f0ff">■ Dealer</span><span style="color:#ffd000">■ Tuning</span><span style="color:#ff7a1a">■ Spray</span><span style="color:#ff3355">■ Chop shop</span><span style="color:#d24bff">⚑ Race</span><span style="color:#ff8a1a">★ Rival</span><span style="color:#ff2bd6">★ GPS</span><span style="color:#ffffff">● Landmark</span><span style="color:#4a7dff">● Police</span><span style="color:#ffb000">▲ Crew or rival cruising</span></div>`,
     [{ label: 'Close', primary: true, onClick: () => game.screens.close() }],
     { onClose: () => game.screens.close(), cls: 'mapov', pause: true },
   );

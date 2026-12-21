@@ -16,7 +16,9 @@ Built with TypeScript, Three.js and Rapier physics. Everything (cars, city, soun
 - Dealership, garages, tuning shop with physics-changing upgrades, spray shop, chop shop, autosave and save export/import.
 - Police with heat stars, pursuits, roadblocks, spike strips, a helicopter, busted and impound.
 - Synthesised engine/tyre/siren audio and a procedural three-station radio.
-- Near-miss combos, 30 hidden Apex Tokens, speed cameras, stunt jumps, breakable street lights, tyre smoke and skid marks.
+- Side jobs texted to your phone: courier runs, hot cars for the chop shop, checkpoint rushes, taxi fares (smooth driving earns a tip) and valet deliveries of a client's car (dents cost you).
+- Near-miss combos, 30 hidden Apex Tokens, speed cameras, stunt jumps, breakable street lights and billboards, slipstream, ghost cars in time trials, tyre smoke and skid marks.
+- Graphics presets Low to Ultra (bloom, SMAA, SSAO on Ultra, gentle speed blur you can switch off), with dynamic resolution on Auto.
 
 ## Controls
 | Action | Keyboard | Gamepad |
@@ -35,6 +37,7 @@ Built with TypeScript, Three.js and Rapier physics. Everything (cars, city, soun
 | Map | M | Back |
 | Phone | Tab | D-pad down |
 | Shift up / down (manual) | X / Z | RB / LB |
+| Accept a texted job | E (when offered) | X |
 | Pause | Esc | Start |
 | Debug menu | F3 or ` | - |
 
@@ -44,7 +47,8 @@ On phones and tablets on-screen controls appear by themselves (force them with `
 - `npm run dev` development server
 - `npm run build` typecheck + production build
 - `npm test` unit tests (economy, upgrades, physics, AI, city generator, save/load)
-- `npm run e2e -- --seconds 60 --shots` headless bot playtest with screenshots
+- `npm run e2e -- --seconds 60 --shots` headless bot playtest with screenshots (add `--url-params "fx=0.8"` for full effects)
+- URL parameters: `?quality=low|medium|high|ultra`, `?touch=1`, `?hour=22`, `?fx=0.8` (full effects at a resolution scale)
 - `npm run lint`
 
 ## Project layout

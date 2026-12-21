@@ -51,6 +51,10 @@ function mat(x: number, y: number, z: number, yaw = 0, s = 1, sy = s): THREE.Mat
   return new THREE.Matrix4().compose(_p.set(x, y, z), _q.setFromAxisAngle(UP, yaw), _s.set(s, sy, s));
 }
 
+function matS(x: number, y: number, z: number, yaw: number, sx: number, sy: number, sz: number): THREE.Matrix4 {
+  return new THREE.Matrix4().compose(_p.set(x, y, z), _q.setFromAxisAngle(UP, yaw), _s.set(sx, sy, sz));
+}
+
 export class Props {
   group = new THREE.Group();
   lights: StreetLight[] = [];
@@ -240,6 +244,12 @@ export class Props {
     const heliMats: THREE.Matrix4[] = [];
     const benchMats: THREE.Matrix4[] = [];
     const fountainMats: THREE.Matrix4[] = [];
+    const awnMats: THREE.Matrix4[] = [];
+    const awnCols: THREE.Color[] = [];
+    const wtMats: THREE.Matrix4[] = [];
+    const fenceMats: THREE.Matrix4[] = [];
+    const fenceCols: THREE.Color[] = [];
+    const mailMats: THREE.Matrix4[] = [];
     for (const ex of extras) {
       switch (ex.kind) {
         case 'container':
@@ -267,6 +277,25 @@ export class Props {
         case 'fountain':
           fountainMats.push(mat(ex.x, ex.y, ex.z));
           break;
+        case 'awning':
+          awnMats.push(matS(ex.x, ex.y, ex.z, ex.yaw, ex.w ?? 4, 1, 1));
+          awnCols.push(new THREE.Color(ex.color ?? 0xb5342c));
+          break;
+        case 'watertower':
+          wtMats.push(mat(ex.x, ex.y, ex.z, ex.yaw, ex.s));
+          break;
+        case 'fence':
+          if (rng.chance(0.65)) {
+            fenceMats.push(matS(ex.x, ex.y, ex.z, ex.yaw, 1, rng.range(0.9, 1.3), ex.w ?? 10));
+            fenceCols.push(new THREE.Color().setHSL(0.27 + rng.range(-0.03, 0.03), 0.42, 0.2 + rng.range(-0.03, 0.04)));
+          } else {
+            fenceMats.push(matS(ex.x, ex.y, ex.z, ex.yaw, 0.5, 0.7, ex.w ?? 10));
+            fenceCols.push(new THREE.Color().setHSL(0.1, 0.2, 0.78));
+          }
+          break;
+        case 'mailbox':
+          mailMats.push(mat(ex.x, ex.y, ex.z, ex.yaw));
+          break;
       }
     }
     const containerGeo = new THREE.BoxGeometry(2.44, 2.59, 12.2);
@@ -289,12 +318,49 @@ export class Props {
     this.group.add(makeInstanced(bench, new THREE.MeshStandardMaterial({ color: 0x6a4a30, roughness: 0.8 }), benchMats));
     const fountain = mergeAll([new THREE.CylinderGeometry(4, 4.3, 0.7, 20).translate(0, 0.35, 0), new THREE.CylinderGeometry(0.5, 0.7, 2.4, 10).translate(0, 1.2, 0), new THREE.CylinderGeometry(1.5, 1.2, 0.3, 14).translate(0, 2.4, 0)]);
     this.group.add(makeInstanced(fountain, new THREE.MeshStandardMaterial({ color: 0xcfc6b5, roughness: 0.7 }), fountainMats, undefined, true));
+    // Shop awnings: unit width along x (scaled per shop), sloping out from the wall along +z,
+    // with a valance hanging at the front edge.
+    const awnTop = new THREE.BoxGeometry(1, 0.05, 1.6);
+    awnTop.translate(0, 0, 0.8);
+    awnTop.rotateX(0.32);
+    const awn = mergeAll([awnTop, new THREE.BoxGeometry(1, 0.32, 0.04).translate(0, -0.66, 1.52)]);
+    this.group.add(makeInstanced(awn, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, map: stripeTexture(), side: THREE.DoubleSide }), awnMats, awnCols, true));
+    // Rooftop water towers: a wooden tank with a conical cap on four steel legs
+    const legs: THREE.BufferGeometry[] = [];
+    for (const [lx, lz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) legs.push(new THREE.CylinderGeometry(0.09, 0.09, 2.6, 5).translate(lx * 1.05, 1.3, lz * 1.05));
+    this.group.add(makeInstanced(mergeAll([...legs, new THREE.CylinderGeometry(1.7, 1.7, 0.12, 10).translate(0, 2.6, 0)]), metal, wtMats, undefined, true));
+    const tank = mergeAll([new THREE.CylinderGeometry(1.6, 1.6, 2.8, 14).translate(0, 4.05, 0), new THREE.ConeGeometry(1.75, 0.9, 14).translate(0, 5.9, 0)]);
+    this.group.add(makeInstanced(tank, new THREE.MeshStandardMaterial({ color: 0x7a5a3e, roughness: 0.9, map: ribbedTexture() }), wtMats, undefined, true));
+    // Hedges and low garden walls round suburban lots: unit length along z, scaled per side
+    // (a plain box, so the stretch along z doesn't distort anything)
+    const fence = new THREE.BoxGeometry(0.6, 1.0, 1);
+    fence.translate(0, 0.5, 0);
+    this.group.add(makeInstanced(fence, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 }), fenceMats, fenceCols));
+    const mailbox = mergeAll([new THREE.BoxGeometry(0.08, 1.0, 0.08).translate(0, 0.5, 0), new THREE.BoxGeometry(0.28, 0.26, 0.5).translate(0, 1.1, 0)]);
+    this.group.add(makeInstanced(mailbox, new THREE.MeshStandardMaterial({ color: 0x2b4b7a, roughness: 0.5, metalness: 0.3 }), mailMats));
   }
 
   setNight(night: number): void {
     this.lampHeadMat.emissiveIntensity = night * 4;
     this.poolMat.opacity = night * 0.55;
   }
+}
+
+/** Canvas stripes for awnings (white and light grey, tinted per instance). */
+function stripeTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 8;
+  const g = c.getContext('2d')!;
+  for (let i = 0; i < 8; i++) {
+    g.fillStyle = i % 2 ? '#ffffff' : '#9a968e';
+    g.fillRect(i * 8, 0, 8, 8);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = THREE.RepeatWrapping;
+  t.repeat.set(3, 1);
+  return t;
 }
 
 function radialTexture(): THREE.CanvasTexture {

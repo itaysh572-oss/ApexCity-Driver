@@ -15,6 +15,6 @@ await page.goto(`http://127.0.0.1:${port}/?test=1&${params}`);
 await page.waitForFunction(() => window.__apexReady === true, null, { timeout: 120000 });
 const r = await page.evaluate(`(async () => { const g = window.__apex; ${expr} })()`);
 console.log(JSON.stringify(r, null, 1));
-if (process.argv[4]) await page.screenshot({ path: process.argv[4] });
+if (process.argv[4]) await page.screenshot({ path: process.argv[4], timeout: 90000 });
 await browser.close();
 try { process.kill(-server.pid); } catch {}

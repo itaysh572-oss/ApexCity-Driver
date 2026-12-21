@@ -451,6 +451,41 @@ export class BuildingBuilder {
     if (collide) this.boxes.push({ poly: P.map((p) => ({ x: p.x, z: p.z })), y0, y1 });
   }
 
+  /** A plain band (cornice, ledge, parapet) around a footprint, pushed out by `out` metres. No collider. */
+  ledge(poly: { x: number; z: number }[], y: number, h: number, out: number, seed: number): void {
+    this.prism(grow(poly, out), y, y + h, TILE.roof, TILE.roof, seed, 0, 50, 50, false);
+  }
+
+  /** Four-sided pyramid roof (tower crowns, pavilions). */
+  pyramid(poly: { x: number; z: number }[], y: number, h: number, seed: number, tile: number = TILE.darkPanel): void {
+    const cx = poly.reduce((a, p) => a + p.x, 0) / poly.length;
+    const cz = poly.reduce((a, p) => a + p.z, 0) / poly.length;
+    const t = [tile, (seed % 997) / 997, 0.15, 0.5];
+    const apex = [cx, y + h, cz];
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i]!;
+      const b = poly[(i + 1) % poly.length]!;
+      for (const [p, q] of [
+        [a, b],
+        [b, a],
+      ] as const) {
+        const P = [p.x, y, p.z];
+        const Q = [q.x, y, q.z];
+        const v1 = new THREE.Vector3(Q[0]! - P[0]!, Q[1]! - P[1]!, Q[2]! - P[2]!);
+        const v2 = new THREE.Vector3(apex[0]! - P[0]!, apex[1]! - P[1]!, apex[2]! - P[2]!);
+        const n = v1.cross(v2).normalize();
+        const base = this.pos.length / 3;
+        this.pos.push(...P, ...Q, ...apex);
+        for (let k = 0; k < 3; k++) {
+          this.nrm.push(n.x, n.y, n.z);
+          this.tile.push(...t);
+        }
+        this.uv.push(0, 0, 3, 0, 1.5, h / 3.4);
+        this.idx.push(base, base + 1, base + 2);
+      }
+    }
+  }
+
   /** Gable roof on top of a quad footprint at height y. */
   gable(poly: { x: number; z: number }[], y: number, h: number, seed: number): void {
     const P = poly;
@@ -517,6 +552,38 @@ export function quadPoint(q: { x: number; z: number }[], u: number, v: number) {
 export function subQuad(q: { x: number; z: number }[], u0: number, u1: number, v0: number, v1: number) {
   return [quadPoint(q, u0, v0), quadPoint(q, u1, v0), quadPoint(q, u1, v1), quadPoint(q, u0, v1)];
 }
+function grow(q: { x: number; z: number }[], m: number) {
+  return shrink(q, -m);
+}
+/** The edge of a footprint that faces away from a point (the street side of a lot), with its outward normal. */
+function streetEdge(fp: { x: number; z: number }[], cx: number, cz: number) {
+  let best = 0;
+  let bd = -Infinity;
+  for (let i = 0; i < fp.length; i++) {
+    const a = fp[i]!;
+    const b = fp[(i + 1) % fp.length]!;
+    const d = Math.hypot((a.x + b.x) / 2 - cx, (a.z + b.z) / 2 - cz);
+    if (d > bd) {
+      bd = d;
+      best = i;
+    }
+  }
+  const a = fp[best]!;
+  const b = fp[(best + 1) % fp.length]!;
+  const L = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+  const mx = (a.x + b.x) / 2;
+  const mz = (a.z + b.z) / 2;
+  // outward normal: away from the footprint centre
+  const fcx = fp.reduce((s, p) => s + p.x, 0) / fp.length;
+  const fcz = fp.reduce((s, p) => s + p.z, 0) / fp.length;
+  let nx = -(b.z - a.z) / L;
+  let nz = (b.x - a.x) / L;
+  if (nx * (mx - fcx) + nz * (mz - fcz) < 0) {
+    nx = -nx;
+    nz = -nz;
+  }
+  return { a, b, L, mx, mz, nx, nz, yaw: Math.atan2(nx, nz) };
+}
 function shrink(q: { x: number; z: number }[], m: number) {
   const cx = q.reduce((s, p) => s + p.x, 0) / 4;
   const cz = q.reduce((s, p) => s + p.z, 0) / 4;
@@ -528,8 +595,12 @@ function shrink(q: { x: number; z: number }[], m: number) {
   });
 }
 
+const AWNING_COLORS = [0xb5342c, 0x2f6b4f, 0x24527a, 0xd9a527, 0x7a3b6e, 0xe8e0d0, 0x3a3a3a];
+
 export interface ExtraProp {
-  kind: 'container' | 'tank' | 'chimney' | 'antenna' | 'ac' | 'tree' | 'palm' | 'crane' | 'helipad' | 'bench' | 'fountain';
+  kind: 'container' | 'tank' | 'chimney' | 'antenna' | 'ac' | 'tree' | 'palm' | 'crane' | 'helipad' | 'bench' | 'fountain' | 'awning' | 'watertower' | 'fence' | 'mailbox';
+  /** awning / fence: width along the wall (m) */
+  w?: number;
   x: number;
   z: number;
   y: number;
@@ -594,25 +665,65 @@ export function fillBlock(b: Block, bb: BuildingBuilder, extras: ExtraProp[]): v
       const seed = rng.int(0, 1e6);
       const lit = rng.range(0.25, 0.6);
       bb.prism(fp, SLAB, SLAB + fh, shopTile, TILE.roof, seed, 0.85, 4.0, fh);
+      bb.ledge(fp, SLAB + fh, 0.35, 0.9, seed); // street-level canopy over the shops
       let y = SLAB + fh;
-      // setback tiers
-      const tiers = floors > 25 ? rng.int(2, 3) : 1;
+      // setback tiers, each capped by a cornice
+      const tiers = floors > 25 ? rng.int(2, 3) : floors > 14 && rng.chance(0.5) ? 2 : 1;
       let cur = fp;
       for (let t = 0; t < tiers; t++) {
         const tFloors = Math.round(floors / tiers);
         const yTop = y + tFloors * fh;
         bb.prism(cur, y, yTop, tile, TILE.roof, seed, lit, 3.2, fh, true, (y - SLAB) / fh);
+        bb.ledge(cur, yTop - 0.2, 0.7, 0.3, seed);
         y = yTop;
         cur = shrink(cur, rng.range(2, 5));
       }
-      const top = y;
+      let top = y;
       const c = quadPoint(fp, 0.5, 0.5);
-      if (rng.chance(0.4)) extras.push({ kind: 'antenna', x: c.x, z: c.z, y: top, yaw: 0, s: rng.range(0.6, 1.6) });
-      else if (rng.chance(0.3)) extras.push({ kind: 'helipad', x: c.x, z: c.z, y: top, yaw: 0, s: 1 });
+      if (floors > 22 && rng.chance(0.35)) {
+        // a crown: pyramid roof with a spire
+        const ch = rng.range(6, 16);
+        bb.pyramid(cur, top + 0.5, ch, seed, rng.pick([TILE.darkPanel, TILE.glassGold, TILE.glassTeal]));
+        top += ch;
+        extras.push({ kind: 'antenna', x: c.x, z: c.z, y: top - 1, yaw: 0, s: rng.range(0.4, 0.9) });
+      } else {
+        const roll = rng.next();
+        if (roll < 0.4) extras.push({ kind: 'antenna', x: c.x, z: c.z, y: top, yaw: 0, s: rng.range(0.6, 1.6) });
+        else if (roll < 0.58) extras.push({ kind: 'helipad', x: c.x, z: c.z, y: top, yaw: 0, s: 1 });
+        else if (roll < 0.75) extras.push({ kind: 'watertower', x: c.x, z: c.z, y: top, yaw: rng.range(0, 3), s: 1.3 });
+      }
       for (let k = 0; k < rng.int(1, 4); k++) {
         const p = quadPoint(cur, rng.range(0.2, 0.8), rng.range(0.2, 0.8));
-        extras.push({ kind: 'ac', x: p.x, z: p.z, y: top, yaw: 0, s: 1 });
+        extras.push({ kind: 'ac', x: p.x, z: p.z, y: y, yaw: 0, s: 1 });
       }
+    });
+    return;
+  }
+  if ((d === 'beach' && rng.chance(0.45)) || (d === 'oldtown' && rng.chance(0.15))) {
+    // suburb: detached houses with pitched roofs, front yards, fences and a tree each
+    const nu = Math.max(1, Math.min(4, Math.round(w / 22)));
+    const nv = Math.max(1, Math.min(3, Math.round(h / 22)));
+    lotsAlong(nu, nv, (lot) => {
+      const fp = shrink(lot, rng.range(5.5, 8.5));
+      const floors = rng.int(1, 2);
+      const fh = 3.1;
+      const sd = rng.int(0, 1e6);
+      const tile = rng.pick([TILE.stucco, TILE.stuccoPink, TILE.brick, TILE.hotel, TILE.apartment]);
+      const top = SLAB + floors * fh;
+      bb.prism(fp, SLAB, top, tile, TILE.roof, sd, rng.range(0.3, 0.6), 3.0, fh);
+      bb.ledge(fp, top - 0.1, 0.2, 0.25, sd);
+      bb.gable(fp, top, rng.range(2.2, 3.4), sd);
+      // fence round the lot, a tree and a mailbox at the front
+      const edgeLot = shrink(lot, 0.6);
+      for (let k = 0; k < 4; k++) {
+        const a = edgeLot[k]!;
+        const bq = edgeLot[(k + 1) % 4]!;
+        extras.push({ kind: 'fence', x: (a.x + bq.x) / 2, z: (a.z + bq.z) / 2, y: SLAB, yaw: Math.atan2(bq.x - a.x, bq.z - a.z), s: 1, w: Math.hypot(bq.x - a.x, bq.z - a.z) });
+      }
+      const t = quadPoint(lot, rng.pick([0.15, 0.85]), rng.pick([0.15, 0.85]));
+      extras.push({ kind: 'tree', x: t.x, z: t.z, y: SLAB, yaw: rng.range(0, 6.28), s: rng.range(0.8, 1.2) });
+      const st = streetEdge(lot, b.cx, b.cz);
+      extras.push({ kind: 'mailbox', x: st.mx - st.nx * 1.2, z: st.mz - st.nz * 1.2, y: SLAB, yaw: st.yaw, s: 1 });
     });
     return;
   }
@@ -638,9 +749,43 @@ export function fillBlock(b: Block, bb: BuildingBuilder, extras: ExtraProp[]): v
         const tile = d === 'beach' ? rng.pick([TILE.hotel, TILE.stuccoPink, TILE.apartment]) : rng.pick([TILE.stucco, TILE.stuccoPink, TILE.brick, TILE.apartment, TILE.stucco]);
         const seed = rng.int(0, 1e6);
         const top = SLAB + floors * fh;
-        bb.prism(fp, SLAB, SLAB + fh, rng.chance(0.6) ? shopTile : tile, TILE.roof, seed, 0.6, 3.4, fh);
+        const shop = rng.chance(0.6);
+        bb.prism(fp, SLAB, SLAB + fh, shop ? shopTile : tile, TILE.roof, seed, 0.6, 3.4, fh);
         bb.prism(fp, SLAB + fh, top, tile, TILE.roof, seed, rng.range(0.2, 0.55), 3.0, fh, true, 1);
+        bb.ledge(fp, SLAB + fh - 0.1, 0.22, 0.14, seed); // string course over the ground floor
+        bb.ledge(fp, top - 0.3, 0.4, 0.28, seed); // cornice
+        const st = streetEdge(fp, b.cx, b.cz);
+        if (shop && st.L > 3) {
+          extras.push({ kind: 'awning', x: st.mx + st.nx * 0.05, z: st.mz + st.nz * 0.05, y: SLAB + fh - 0.45, yaw: st.yaw, s: 1, w: Math.min(st.L * 0.8, 7), color: rng.pick(AWNING_COLORS) });
+        }
+        if (floors >= 2 && st.L > 4 && rng.chance(0.55)) {
+          // balconies on the street side, one per upper floor
+          const bw = Math.min(st.L * 0.5, 4.2);
+          const ex = st.b.x - st.a.x;
+          const ez = st.b.z - st.a.z;
+          const ux = ex / st.L;
+          const uz = ez / st.L;
+          for (let k = 1; k < floors; k++) {
+            const by = SLAB + k * fh + 0.05;
+            const c0 = { x: st.mx - ux * bw / 2, z: st.mz - uz * bw / 2 };
+            const c1 = { x: st.mx + ux * bw / 2, z: st.mz + uz * bw / 2 };
+            const out = 1.1;
+            const slab = [c0, c1, { x: c1.x + st.nx * out, z: c1.z + st.nz * out }, { x: c0.x + st.nx * out, z: c0.z + st.nz * out }];
+            bb.prism(slab, by, by + 0.16, TILE.roof, TILE.roof, seed, 0, 50, 50, false);
+            const rail = [
+              { x: c0.x + st.nx * (out - 0.06), z: c0.z + st.nz * (out - 0.06) },
+              { x: c1.x + st.nx * (out - 0.06), z: c1.z + st.nz * (out - 0.06) },
+              { x: c1.x + st.nx * out, z: c1.z + st.nz * out },
+              { x: c0.x + st.nx * out, z: c0.z + st.nz * out },
+            ];
+            bb.prism(rail, by + 0.16, by + 1.0, TILE.roof, TILE.roof, seed + 7, 0, 50, 50, false);
+          }
+        }
         if (d === 'oldtown' && rng.chance(0.7)) bb.gable(fp, top, rng.range(1.8, 3), seed);
+        else if (rng.chance(0.25)) {
+          const p = quadPoint(fp, rng.range(0.3, 0.7), rng.range(0.3, 0.7));
+          extras.push({ kind: 'watertower', x: p.x, z: p.z, y: top, yaw: rng.range(0, 3), s: 0.8 });
+        }
       }
     }
     // courtyard tree
@@ -670,7 +815,10 @@ export function fillBlock(b: Block, bb: BuildingBuilder, extras: ExtraProp[]): v
     lotsAlong(rng.int(1, 2), 1, (lot) => {
       const fp = shrink(lot, rng.range(4, 8));
       const hgt = rng.range(9, 16);
-      bb.prism(fp, SLAB, SLAB + hgt, TILE.corrugated, TILE.roof, rng.int(0, 1e6), 0.1, 6, hgt / 2);
+      const sd = rng.int(0, 1e6);
+      bb.prism(fp, SLAB, SLAB + hgt, TILE.corrugated, TILE.roof, sd, 0.1, 6, hgt / 2);
+      if (rng.chance(0.6)) bb.gable(fp, SLAB + hgt, rng.range(2.5, 4.5), sd);
+      else bb.ledge(fp, SLAB + hgt, 0.9, 0.1, sd);
     });
     const c = quadPoint(q, rng.range(0.1, 0.3), rng.range(0.1, 0.9));
     extras.push({ kind: 'container', x: c.x, z: c.z, y: SLAB, yaw: 0, s: 1, color: 0xc0392b });

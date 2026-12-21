@@ -2656,6 +2656,7 @@ export class Game implements DebugHost {
       case 'race-start':
         set(20.5, 'clear');
         this.beginRace(RACES.find((r) => r.id === 'downtown-circuit')!);
+        if (this.race) this.race.time = -1.3; // past the intro swing, camera behind the car
         this.rig.mode = 'far';
         break;
     }

@@ -409,6 +409,29 @@ export class RaceSession {
     for (const r of this.racers) r.ent?.vehicle.postStep(dt);
   }
 
+  private introCam = false;
+  /** Countdown intro: the camera swings round the grid from the front, then settles behind the player for "1". */
+  private updateIntroCam(): void {
+    const g = this.game;
+    const P = this.points;
+    if (this.event.type !== 'highway' && this.time < -1.4 && !g.photo && P.length > 1) {
+      const p = g.player.vehicle.body.translation();
+      const yaw = Math.atan2(P[1]!.x - P[0]!.x, P[1]!.z - P[0]!.z);
+      const k = Math.min(1, Math.max(0, (this.time + 4) / 2.6));
+      const e = k * k * (3 - 2 * k);
+      const ang = yaw + Math.PI * 0.2 + e * Math.PI * 0.8; // from ahead-left round to behind
+      const r = 11 - e * 3;
+      g.freeCam = { pos: new THREE.Vector3(p.x + Math.sin(ang) * r, p.y + 1.6 + e * 1.4, p.z + Math.cos(ang) * r), look: new THREE.Vector3(p.x, p.y + 0.9, p.z) };
+      this.introCam = true;
+    } else if (this.introCam) this.endIntroCam();
+  }
+  private endIntroCam(): void {
+    if (!this.introCam) return;
+    this.introCam = false;
+    this.game.freeCam = null;
+    this.game.rig.snap();
+  }
+
   /** Called every frame. */
   update(dt: number): void {
     const g = this.game;
@@ -425,6 +448,7 @@ export class RaceSession {
       }
       this.lastCountdown = n;
       pv.body.setLinvel({ x: 0, y: pv.body.linvel().y, z: 0 }, true);
+      this.updateIntroCam();
       if (this.time >= 0) {
         this.state = 'racing';
         this.time = 0;
@@ -617,6 +641,7 @@ export class RaceSession {
 
   /** Remove all race objects. */
   dispose(): void {
+    this.endIntroCam();
     const g = this.game;
     for (const r of this.racers) if (r.ent) g.removeCar(r.ent);
     this.ghost?.dispose(g.scene);

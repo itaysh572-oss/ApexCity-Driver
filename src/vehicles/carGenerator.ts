@@ -542,12 +542,14 @@ function buildTemplate(def: CarDef): Template {
     sw.rotateX(-0.35);
     sw.translate(W * 0.22, beltY + 0.06, dashZ - 0.3);
     interior.push(sw);
-    const seatZ = dashZ - 0.75;
+    // keep the seats inside the glasshouse: low cars get lower seat backs, set further forward
+    const seatZ = Math.max(dashZ - 0.75, zcr + rwLen * 0.6 + 0.3);
+    const backH = Math.max(0.25, Math.min(0.6, roofY - 0.12 - (seatY + 0.03)));
     for (const sx of [1, -1]) {
       interior.push(box(0.46, 0.12, 0.46, sx * W * 0.22, seatY, seatZ));
-      const back = box(0.46, 0.6, 0.12, 0, 0, 0);
+      const back = box(0.46, backH, 0.12, 0, 0, 0);
       back.rotateX(-0.2);
-      back.translate(sx * W * 0.22, seatY + 0.33, seatZ - 0.25);
+      back.translate(sx * W * 0.22, seatY + 0.03 + backH / 2, seatZ - 0.25);
       interior.push(back);
     }
     const rearRoom = seatZ - 0.55 - zcr;

@@ -96,3 +96,4 @@ Times are Israel time (UTC+2), taken from the git commit times.
 - 2026-12-21 10:42 Starter hatch: the cabin now runs to the tail (cabinRear 0.97), so the rear window starts at the top of the tailgate; before, a flat deck behind the cabin made it read as a pickup from the chase camera.
 - 2026-12-21 10:44 The other three hatchbacks get the same fix (cabin to the tail).
 - 2026-12-21 10:46 Final check of the morning: full 60 s bot run passed, 68 unit tests pass, build clean, repo pushed to main and the branch.
+- 2026-12-21 11:19 Showcase shots of the Zenith Halo R (the top car). Seats inside the glasshouse: seat backs are shorter in low cars and the seats sit further forward, so they no longer poke above the roofline of low cars.

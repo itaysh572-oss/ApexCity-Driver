@@ -111,6 +111,11 @@ function extrude(points: [number, number][], width: number, bevel: number): THRE
   return g;
 }
 
+function smooth01(t: number): number {
+  const x = Math.min(1, Math.max(0, t));
+  return x * x * (3 - 2 * x);
+}
+
 function box(w: number, h: number, d: number, x: number, y: number, z: number, rx = 0): THREE.BufferGeometry {
   const g = new THREE.BoxGeometry(w, h, d);
   if (rx) g.rotateX(rx);
@@ -352,14 +357,31 @@ function buildTemplate(def: CarDef): Template {
     rimParts.push(s);
   }
 
+  // Plan-view shaping: pull the corners of nose and tail in, and round the shoulder line, so the
+  // car reads as a car from above and from three-quarter views instead of as a box.
+  const round = style !== 'bus' && style !== 'van' && style !== 'truck';
+  const shape = (g: THREE.BufferGeometry): THREE.BufferGeometry => {
+    if (!round) return g;
+    const pos = g.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) {
+      const z = pos.getZ(i);
+      const y = pos.getY(i);
+      const front = smooth01((z - (zf - 0.95)) / 0.95);
+      const rear = smooth01(((zr + 0.75) - z) / 0.75);
+      const shoulder = smooth01((y - (beltY - 0.22)) / 0.22) * (y < beltY + 0.05 ? 1 : 0);
+      pos.setX(i, pos.getX(i) * (1 - 0.11 * front * front - 0.07 * rear * rear - 0.035 * shoulder));
+    }
+    return g;
+  };
+
   return {
-    body: merge(bodyParts),
-    glass: merge([glassGeo]),
-    trim: merge(trim),
-    chrome: chrome.length ? merge(chrome) : null,
+    body: shape(merge(bodyParts)),
+    glass: shape(merge([glassGeo])),
+    trim: shape(merge(trim)),
+    chrome: chrome.length ? shape(merge(chrome)) : null,
     interior: interior.length ? merge(interior) : null,
-    head: merge(head),
-    brake: merge(brake),
+    head: shape(merge(head)),
+    brake: shape(merge(brake)),
     tire,
     rim: merge(rimParts),
     wheelPos,

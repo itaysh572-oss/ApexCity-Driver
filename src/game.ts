@@ -2158,6 +2158,8 @@ export class Game implements DebugHost {
     // screenshots show the game after the tutorial, with the clock and district up to date
     this.profile.tutorial.done = true;
     this.hud.setObjective('');
+    if (this.race) this.endRace();
+    this.hud.center('', 0.01);
     const set = (h: number, w: WeatherKind) => {
       this.setHour(h);
       this.setWeather(w);

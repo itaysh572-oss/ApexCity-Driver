@@ -23,6 +23,11 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npx vite build
+      - name: Downloadable copy of the game (zip on the run's page)
+        uses: actions/upload-artifact@v4
+        with:
+          name: apex-city-game
+          path: dist
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

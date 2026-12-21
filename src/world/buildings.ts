@@ -836,11 +836,30 @@ export function fillBlock(b: Block, bb: BuildingBuilder, extras: ExtraProp[]): v
       const hgt = rng.range(9, 16);
       const sd = rng.int(0, 1e6);
       bb.prism(fp, SLAB, SLAB + hgt, TILE.corrugated, TILE.roof, sd, 0.1, 6, hgt / 2);
-      if (rng.chance(0.6)) bb.gable(fp, SLAB + hgt, rng.range(2.5, 4.5), sd);
+      if (rng.chance(0.6)) bb.gable(fp, SLAB + hgt, rng.range(2.5, 4.5), sd, rng.chance(0.7) ? TILE.corrugated : TILE.terracotta);
       else bb.ledge(fp, SLAB + hgt, 0.9, 0.1, sd);
+      const st = streetEdge(fp, b.cx, b.cz);
+      const ux = (st.b.x - st.a.x) / st.L;
+      const uz = (st.b.z - st.a.z) / st.L;
+      const doors = Math.max(1, Math.min(3, Math.floor(st.L / 14)));
+      for (let k = 0; k < doors; k++) {
+        const t = ((k + 0.5) / doors - 0.5) * st.L * 0.75;
+        extras.push({ kind: 'rollerdoor', x: st.mx + ux * t + st.nx * 0.03, z: st.mz + uz * t + st.nz * 0.03, y: SLAB, yaw: st.yaw, s: 1 });
+      }
     });
-    const c = quadPoint(q, rng.range(0.1, 0.3), rng.range(0.1, 0.9));
-    extras.push({ kind: 'container', x: c.x, z: c.z, y: SLAB, yaw: 0, s: 1, color: 0xc0392b });
+    // a stack of containers in the yard, two or three high
+    const yaw = Math.atan2(q[1]!.x - q[0]!.x, q[1]!.z - q[0]!.z);
+    const cols = [0xc0392b, 0x2e6da4, 0x2f8f5b, 0xd98e1f, 0x6c3483, 0x7f8c8d, 0xb7950b];
+    const base = quadPoint(q, rng.range(0.12, 0.2), rng.range(0.2, 0.5));
+    const sx = Math.cos(yaw);
+    const sz = -Math.sin(yaw);
+    const rows = rng.int(1, 3);
+    for (let r = 0; r < rows; r++) {
+      const levels = rng.int(1, 3);
+      for (let l = 0; l < levels; l++) {
+        extras.push({ kind: 'container', x: base.x + sx * r * 2.6, z: base.z + sz * r * 2.6, y: SLAB + l * 2.6, yaw, s: 1, color: rng.pick(cols) });
+      }
+    }
     return;
   }
   if (d === 'industrial' || d === 'ring') {

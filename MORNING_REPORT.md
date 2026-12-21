@@ -82,7 +82,7 @@ GitHub Pages עדיין לא מופעל, ולכן הקישור לא עובד ע�
 | ![מגדלים עם מדרגות וכרכובים](docs/screenshots/tower-setbacks.png) | ![עצים עם צמרת מכמה גושים](docs/screenshots/trees-cluster.png) |
 | ![אורנים בשלוש קומות על הגבעה](docs/screenshots/pines-tiered.png) | ![עציצים ופחים במדרכות של מרכז העיר](docs/screenshots/downtown-planters.png) |
 | ![אזור התעשייה לפני: קירות ריקים](docs/screenshots/industrial-before.png) | ![אזור התעשייה אחרי: פס חלונות וכרכוב](docs/screenshots/industrial-after.png) |
-| ![גגות משוננים של מפעלים](docs/screenshots/factory-roofs.png) | |
+| ![גגות משוננים של מפעלים](docs/screenshots/factory-roofs.png) | ![מחסנים בנמל עם גג פח וערימות מכולות](docs/screenshots/harbor-warehouses.png) |
 
 ## באגים ומגבלות ידועים
 - תוקן גם: לפעמים רכב תנועה נוצר בדיוק בתוך המכונית שלך (למשל אחרי מעבר מהיר במפת הדיבאג), והעיף אותה לגג של בניין.

@@ -75,3 +75,4 @@ Times are Israel time (UTC+2), taken from the git commit times.
 - 2026-12-21 08:28 Night: a little more moonlight and a bluer, brighter sky fill, so houses and trees keep their outline against the sky instead of going black.
 - 2026-12-21 08:31 Downtown sidewalks: concrete planters with shrubs and litter bins every 13 m along the kerb.
 - 2026-12-21 08:37 Industrial: factories get a band of windows at ground level under plain cladding, a ledge, a sawtooth roof (a row of corrugated pitched roofs) or a parapet with rooftop units, roller doors with a frame and yellow bumpers on the street side, and sometimes a small two-storey office at one end.
+- 2026-12-21 08:40 Harbor: warehouses mostly get corrugated metal roofs instead of tiles, roller doors on the street side, and each yard a stack of containers two or three high in mixed colours.

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GhostCar, GhostRecorder, ghostStore, type GhostRun } from './ghost';
 import { DEFAULT_SKILL, RouteDriver, type DriverSkill } from '../ai/driver';
 import { densify, findPath, nearestNode, routePoints } from '../ai/pathfinding';
 import { clamp, formatMoney, formatTime } from '../core/math';
@@ -150,6 +151,10 @@ export class RaceSession {
   perfectShifts = 0;
   rival: { name: string; carId: string; color: string; level: number } | null = null;
   onFinish: ((r: RaceResult) => void) | null = null;
+  ghost: GhostCar | null = null;
+  private recorder: GhostRecorder | null = null;
+  bestRun: GhostRun | null = null;
+  newBest = false;
 
   constructor(
     public game: Game,
@@ -168,6 +173,14 @@ export class RaceSession {
     this.gpsMat = this.buildGps();
     this.buildGates();
     this.setupGrid(opts.opponentCar);
+    if (event.type === 'timetrial') {
+      this.recorder = new GhostRecorder();
+      this.bestRun = ghostStore.load(event.id);
+      if (this.bestRun) {
+        this.ghost = new GhostCar(game.scene, this.bestRun);
+        this.ghost.update(0);
+      }
+    }
   }
 
   /** Positions of all race cars except `self` (the player counts too). */
@@ -425,6 +438,12 @@ export class RaceSession {
         r.driver.finished = true;
       }
     }
+    this.ghost?.update(Math.max(0, this.time));
+    if (this.state === 'racing' && this.recorder && pr.finishTime === null) {
+      const t = pv.body.translation();
+      const f = new THREE.Vector3(0, 0, 1).applyQuaternion(pv.currQuat);
+      this.recorder.sample(this.time, t.x, t.y, t.z, Math.atan2(f.x, f.z));
+    }
     if (this.state === 'racing') {
       // checkpoints (current lap)
       const before = this.nextCp;
@@ -533,6 +552,7 @@ export class RaceSession {
     if (this.laps > 1) html += `Lap ${Math.min(this.lap, this.laps)}/${this.laps}<br>`;
     html += `${formatTime(Math.max(0, this.time))}`;
     if (ev.timeLimit) html += ` / ${formatTime(ev.timeLimit)}`;
+    if (ev.type === 'timetrial') html += `<br><span style="color:#8fe8ff">${this.bestRun ? `Ghost best ${formatTime(this.bestRun.time)}` : 'No ghost yet: set a time'}</span>`;
     if (n > 1 && ev.type !== 'drift') {
       const other = pos === 1 ? ranked[1] : ranked[0];
       if (other) {
@@ -562,6 +582,12 @@ export class RaceSession {
     if (ev.type === 'timetrial') {
       won = time <= (ev.timeLimit ?? Infinity);
       position = won ? 0 : 1;
+      if (this.recorder && me.finishTime !== null && isFinite(me.finishTime) && (!this.bestRun || time < this.bestRun.time)) {
+        const o = g.player.owned;
+        ghostStore.save(ev.id, this.recorder.finish(time, o?.id ?? 'rapace-moineau', o?.color ?? '#b8322c'));
+        this.newBest = true;
+        g.hud.toast(this.bestRun ? `New best time! ${formatTime(this.bestRun.time - time)} faster than your ghost.` : 'Time set. Your ghost will race you next time.', 5);
+      }
     }
     const pi = computePI(g.player.vehicle.spec);
     const mult = ev.payoutMult * (this.rival ? 2.5 : 1);
@@ -581,6 +607,8 @@ export class RaceSession {
   dispose(): void {
     const g = this.game;
     for (const r of this.racers) if (r.ent) g.removeCar(r.ent);
+    this.ghost?.dispose(g.scene);
+    this.ghost = null;
     g.scene.remove(this.group);
     g.hud.setRace('');
     g.raceCrowd = null;

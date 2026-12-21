@@ -13,6 +13,6 @@ describe('dynamic events', () => {
   });
   test('rush and hot car numbers are sane', () => {
     expect(rushTime(1000)).toBeGreaterThan(40);
-    expect(hotCarBonus(200000)).toBe(50000);
+    expect(hotCarBonus(200000)).toBe(12000);
   });
 });

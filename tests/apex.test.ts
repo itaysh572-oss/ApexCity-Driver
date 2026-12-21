@@ -79,7 +79,7 @@ import { nearestNode } from '../src/ai/pathfinding';
 import { RACES } from '../src/data/races';
 
 describe('Apex List placement', () => {
-  it('rival markers do not overlap race markers or each other', () => {
+  it('race and rival markers do not overlap each other', () => {
     const city = generateCity();
     const at = (v: [number, number]) => city.nodes[nearestNode(city, v[0], v[1])]!;
     const starts = [...RACES.map((r) => ({ id: r.id, n: at(r.via[0]!) })), ...RIVALS.map((r) => ({ id: r.race.id, n: at(r.race.via[0]!) }))];
@@ -88,7 +88,6 @@ describe('Apex List placement', () => {
       for (let j = i + 1; j < starts.length; j++) {
         const a = starts[i]!;
         const b = starts[j]!;
-        if (!a.id.startsWith('rival') && !b.id.startsWith('rival')) continue;
         if (Math.hypot(a.n.x - b.n.x, a.n.z - b.n.z) < 40) clashes.push(`${a.id} vs ${b.id}`);
       }
     expect(clashes).toEqual([]);

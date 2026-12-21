@@ -39,7 +39,7 @@ export function rushTime(len: number): number {
   return Math.round(12 + len / 19);
 }
 export function hotCarBonus(price: number): number {
-  return Math.round((price * 0.25) / 50) * 50;
+  return Math.round((price * 0.06) / 50) * 50;
 }
 
 interface Active {
@@ -115,7 +115,7 @@ export class Events {
       const spot = this.pickSpot(p);
       if (!spot) return null;
       const lvl = repInfo(g.profile).level;
-      const pool = CARS.filter((c) => !c.tags.includes('police') && !c.tags.includes('bus') && !c.tags.includes('joke') && c.price >= 60000 + lvl * 6000 && c.price <= 260000 + lvl * 40000);
+      const pool = CARS.filter((c) => !c.tags.includes('police') && !c.tags.includes('bus') && !c.tags.includes('joke') && c.price >= 40000 + lvl * 5000 && c.price <= 90000 + lvl * 25000);
       const car = pool.length ? this.rng.pick(pool) : CARS[0]!;
       spot.def = car;
       spot.color = car.colors[0]!;

@@ -21,6 +21,7 @@ import { StreetRaces, acceptChance } from './gameplay/streetRace';
 import { Breakables } from './gameplay/breakables';
 import { Billboards } from './gameplay/billboards';
 import { Events } from './gameplay/events';
+import { ghostStore } from './gameplay/ghost';
 import { ApexController } from './gameplay/apexController';
 import { RIVALS } from './data/rivals';
 import { PoliceSystem } from './ai/police';
@@ -1447,7 +1448,11 @@ export class Game implements DebugHost {
     this.race = new RaceSession(this, ev, opts);
     for (const m of this.raceMarkers) m.mesh.visible = false;
     this.route = null;
-    this.race.onFinish = (r) => setTimeout(() => this.showResults(r), 1800);
+    const session = this.race;
+    this.race.onFinish = (r) =>
+      setTimeout(() => {
+        if (this.race === session) this.showResults(r);
+      }, 1800);
     this.hud.toast(`<b>${escapeHtml(ev.name)}</b><br>${ev.type.toUpperCase()}${ev.laps && ev.laps > 1 ? ` · ${ev.laps} laps` : ''}`);
     return this.race;
   }
@@ -1620,6 +1625,49 @@ export class Game implements DebugHost {
     return fails;
   }
   lastRaceInfo = '';
+
+  /** e2e: a time trial records a ghost, and the next attempt replays it. */
+  testTimeTrial(keep = false): string[] {
+    const fails: string[] = [];
+    const ev = RACES.find((r) => r.type === 'timetrial')!;
+    ghostStore.clear(ev.id);
+    const drive = (secs: number) => {
+      const race = this.race!;
+      const d = new RouteDriver(race.points);
+      d.obstacles = () => this.trafficObstacleList();
+      const backup = this.autopilot;
+      this.autopilot = (dt) => d.update(dt, this.player.vehicle);
+      for (let i = 0; i < secs * 10; i++) {
+        this.simulate(0.1);
+        race.update(0.1);
+      }
+      this.autopilot = backup;
+    };
+    const r1 = this.beginRace(ev);
+    if (!r1) return ['time trial could not start'];
+    if (r1.ghost) fails.push('ghost present before any run');
+    drive(16);
+    const pr = r1.racers[0]!;
+    pr.finishTime = r1.time;
+    r1.update(0.01);
+    if (!r1.newBest) fails.push('first finished time trial did not save a ghost');
+    this.endRace();
+    const r2 = this.beginRace(ev);
+    if (!r2) return [...fails, 'second time trial could not start'];
+    if (!r2.ghost) fails.push('no ghost on the second attempt');
+    else {
+      const g0 = r2.ghost.root.position.clone();
+      drive(10);
+      const moved = r2.ghost.root.position.distanceTo(g0);
+      if (moved < 30) fails.push(`ghost barely moved (${moved.toFixed(0)} m in 10 s)`);
+      this.lastTrialInfo = `ghost best ${r2.bestRun!.time.toFixed(1)} s, moved ${moved.toFixed(0)} m`;
+    }
+    if (keep) return fails;
+    this.endRace();
+    ghostStore.clear(ev.id);
+    return fails;
+  }
+  lastTrialInfo = '';
 
   /** e2e: police. Pursuit spawns and follows, a stopped player gets busted, hiding loses the stars. */
   testPolice(): string[] {
@@ -1955,7 +2003,7 @@ export class Game implements DebugHost {
   testInfo(): Record<string, unknown> {
     const failures = [...this.testFailures];
     if (this.maxSpeedSeen < 50) failures.push('player car never exceeded 50 km/h (max ' + this.maxSpeedSeen.toFixed(0) + ')');
-    return { maxKmh: Math.round(this.maxSpeedSeen), failures, drawCalls: this.renderer.info.render.calls, tris: this.renderer.info.render.triangles, race: this.lastRaceInfo, police: this.lastPoliceInfo, extras: this.lastExtrasInfo, events: this.lastEventsInfo, street: this.lastStreetInfo, audio: this.audio.ctx ? this.audio.ctx.state + ' radio ' + (this.audio.radio?.def?.name ?? 'off') : 'none', traffic: this.traffic?.stats, peds: this.peds?.peds.length, pedHits: this.peds?.stats.hits };
+    return { maxKmh: Math.round(this.maxSpeedSeen), failures, drawCalls: this.renderer.info.render.calls, tris: this.renderer.info.render.triangles, race: this.lastRaceInfo, police: this.lastPoliceInfo, extras: this.lastExtrasInfo, events: this.lastEventsInfo, trial: this.lastTrialInfo, street: this.lastStreetInfo, audio: this.audio.ctx ? this.audio.ctx.state + ' radio ' + (this.audio.radio?.def?.name ?? 'off') : 'none', traffic: this.traffic?.stats, peds: this.peds?.peds.length, pedHits: this.peds?.stats.hits };
   }
   shotList(): string[] {
     return this.city ? ['street-day', 'downtown-day', 'downtown-night', 'harbor', 'canyon', 'beach-rain', 'hud', 'race-start', 'dealer', 'tuning', 'phone', 'rival', 'police', 'map', 'settings', 'menu', 'stunt'] : ['test-track'];

@@ -83,6 +83,7 @@ try {
     const footFails = step('testFoot', () => (g.testFoot ? g.testFoot() : []));
     g.testFailures.push(...footFails);
     const raceFails = step('testRace', () => (g.testRace ? g.testRace() : []));
+    raceFails.push(...step('testTimeTrial', () => (g.testTimeTrial ? g.testTimeTrial() : [])));
     g.testFailures.push(...raceFails);
     const rivalFails = step('testRival', () => (g.testRival ? g.testRival() : []));
     g.testFailures.push(...rivalFails);

@@ -36,6 +36,8 @@ export const RACES: RaceEvent[] = [
   { id: 'harbor-meet-sprint', name: 'Harbor Midnight Sprint', type: 'sprint', via: [[-820, 600], [-400, 600], [-100, 300], [250, 0]], opponents: 4, level: [4, 7], minRep: 6, payoutMult: 1.8, night: true, meetup: 'meet_harbor' },
   { id: 'city-cross', name: 'Coast to Canyon', type: 'sprint', via: [[1100, 700], [600, 300], [0, 0], [-260, -760]], opponents: 4, level: [5, 8], minRep: 8, payoutMult: 2.2 },
   { id: 'downtown-tt', name: 'Spire Time Attack', type: 'timetrial', via: [[-310, -360], [310, -360], [310, 300], [-310, 300]], laps: 1, opponents: 0, level: [1, 1], minRep: 0, payoutMult: 0.8, timeLimit: 95 },
+  { id: 'foundry-tt', name: 'Foundry Time Attack', type: 'timetrial', via: [[620, -300], [900, -300], [900, 100], [620, 100]], laps: 1, opponents: 0, level: [1, 1], minRep: 2, payoutMult: 1, timeLimit: 70 },
+  { id: 'oldtown-tt', name: 'Old Town Time Attack', type: 'timetrial', via: [[-1000, -300], [-600, -300], [-600, -650], [-1000, -650]], laps: 1, opponents: 0, level: [1, 1], minRep: 1, payoutMult: 0.9, timeLimit: 85 },
   { id: 'beach-drift', name: 'Pier Parking Drift', type: 'drift', via: [[100, 600], [600, 600], [600, 720], [100, 720]], laps: 3, opponents: 0, level: [1, 1], minRep: 3, payoutMult: 1.2, targetScore: 40000, timeLimit: 120 },
 ];
 

@@ -7,6 +7,17 @@ Built with TypeScript, Three.js and Rapier physics. Everything (cars, city, soun
 - Online: GitHub Pages (see MORNING_REPORT.md for the link and setup).
 - Locally: `npm install` then `npm run dev` and open the printed URL (Chrome or Edge).
 
+## What's in it
+- A seeded 2.6 x 2.6 km coastal city with 7 districts, a ring expressway, a mountain canyon road, traffic lights, day/night and weather.
+- Realistic raycast car physics (combined-slip tyres, gears, clutch, LSD, ABS/TC presets) and 28 fictional cars from D to X class.
+- Traffic and pedestrians that react to you; get out and walk, carjack or break into cars.
+- 14 race events (sprint, circuit, drag, drift, touge, highway, time trial), street challenges (flash your lights with H), night meetups.
+- The Apex List: 10 rivals with crews, phone messages, pink slips and a three-stage GHOST finale.
+- Dealership, garages, tuning shop with physics-changing upgrades, spray shop, chop shop, autosave and save export/import.
+- Police with heat stars, pursuits, roadblocks, spike strips, a helicopter, busted and impound.
+- Synthesised engine/tyre/siren audio and a procedural three-station radio.
+- Near-miss combos, 30 hidden Apex Tokens, speed cameras, stunt jumps, breakable street lights, tyre smoke and skid marks.
+
 ## Controls
 | Action | Keyboard | Gamepad |
 |---|---|---|
@@ -38,4 +49,6 @@ Built with TypeScript, Three.js and Rapier physics. Everything (cars, city, soun
 See PLAN.md. Decisions are logged in DECISIONS.md, progress in PROGRESS.md.
 
 ## Replacing procedural models
-See "Real 3D models" in MORNING_REPORT.md.
+Drop a `.glb` in `public/assets/cars/` and list it in `public/assets/manifest.json`:
+`{ "cars": { "rapace-moineau": "cars/rapace-moineau.glb" } }`. Models face +Z, Y up, metres, no wheels;
+materials named `paint` take the player's colour. Car ids are in `src/data/cars.ts`.

@@ -32,7 +32,38 @@ interface Spikes {
 
 const COP_SKILL: DriverSkill = { cornerFactor: 0.92, lookAhead: 0.5, maxSpeed: 68, reaction: 0.08, mistakeRate: 0, boostUse: 0, aggression: 1 };
 
+/**
+ * Where a pursuing unit steers when it is close. From 3 stars a unit beside the player's rear quarter
+ * goes for a PIT (aims into the rear corner, across the player's line); from 4 stars every second
+ * unit tries to get ahead and cut the player off. Otherwise it aims where the player is heading.
+ */
+export function pursuitAim(
+  unit: { x: number; z: number },
+  player: { x: number; z: number },
+  vel: { x: number; z: number },
+  fwd: { x: number; z: number },
+  stars: number,
+  blocker: boolean,
+): { x: number; z: number; kind: 'chase' | 'pit' | 'block' } {
+  const dx = unit.x - player.x;
+  const dz = unit.z - player.z;
+  const dist = Math.hypot(dx, dz);
+  const along = dx * fwd.x + dz * fwd.z;
+  const lat = -dx * fwd.z + dz * fwd.x; // + = to the player's right
+  const speed = Math.hypot(vel.x, vel.z);
+  const rx = -fwd.z;
+  const rz = fwd.x;
+  if (stars >= 3 && speed > 12 && along > -7 && along < 1.5 && Math.abs(lat) > 0.8 && Math.abs(lat) < 4.5) {
+    const side = Math.sign(lat);
+    return { x: player.x - fwd.x * 1.6 - rx * side * 1.2 + vel.x * 0.25, z: player.z - fwd.z * 1.6 - rz * side * 1.2 + vel.z * 0.25, kind: 'pit' };
+  }
+  if (stars >= 4 && blocker && dist < 30 && speed > 8) return { x: player.x + vel.x * 2.2, z: player.z + vel.z * 2.2, kind: 'block' };
+  const lead = Math.min(1.2, dist / 25);
+  return { x: player.x + vel.x * lead, z: player.z + vel.z * lead, kind: 'chase' };
+}
+
 export class PoliceSystem {
+  pitAttempts = 0;
   heat = new Heat();
   units: Unit[] = [];
   spikes: Spikes[] = [];
@@ -143,10 +174,13 @@ export class PoliceSystem {
     u.driver!.speedLimit = chasing ? Infinity : 22;
     u.driver!.caution = chasing ? 0.35 : 0.8;
     if (chasing && dist < 55 && u.seesPlayer) {
-      // close pursuit: aim at where the player will be
-      const lead = Math.min(1.2, dist / 25);
-      u.driver!.setRoute(this.straightLine(from, { x: pp.x + pv.x * lead, z: pp.z + pv.z * lead }, 40));
-      u.repathT = 0.35;
+      // close pursuit: aim at where the player will be, or try a PIT / cut the player off
+      const pf = new THREE.Vector3(0, 0, 1).applyQuaternion(this.game.player.vehicle.currQuat);
+      const chasers = this.units.filter((x) => x.kind === 'chase');
+      const aim = pursuitAim({ x: t.x, z: t.z }, { x: pp.x, z: pp.z }, { x: pv.x, z: pv.z }, { x: pf.x, z: pf.z }, this.heat.stars, chasers.indexOf(u) % 2 === 1);
+      if (aim.kind === 'pit') this.pitAttempts++;
+      u.driver!.setRoute(this.straightLine(from, aim, 40));
+      u.repathT = aim.kind === 'pit' ? 0.2 : 0.35;
       return;
     }
     const path = findPath(city, this.nodeAhead(u), nearestNode(city, target.x, target.z));

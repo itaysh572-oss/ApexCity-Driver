@@ -172,11 +172,21 @@ export class TrafficSystem {
   }
 
   /** Try to spawn a car on a random lane at distance [minD, maxD] from the player. */
-  spawnNear(minD: number, maxD: number, avoidView = true, def?: CarDef, color?: string): TrafficCar | null {
+  spawnNear(minD: number, maxD: number, avoidView = true, def?: CarDef, color?: string, thorough = false): TrafficCar | null {
     const city = this.host.city;
     const p = this.host.playerPos();
-    for (let attempt = 0; attempt < 12; attempt++) {
-      const e = city.edges[this.rng.int(0, city.edges.length - 1)]!;
+    // thorough: pick only among edges in the distance ring (slower, used for rare special cars)
+    const pool = thorough
+      ? city.edges.filter((e) => {
+          if (e.removed) return false;
+          const m = e.points[Math.floor(e.points.length / 2)]!;
+          const d = Math.hypot(m.x - p.x, m.z - p.z);
+          return d >= minD && d <= maxD;
+        })
+      : city.edges;
+    if (pool.length === 0) return null;
+    for (let attempt = 0; attempt < (thorough ? 40 : 12); attempt++) {
+      const e = pool[this.rng.int(0, pool.length - 1)]!;
       if (e.removed || e.kind === 'canyon' && this.rng.chance(0.6)) continue;
       const mid = e.points[Math.floor(e.points.length / 2)]!;
       const d = Math.hypot(mid.x - p.x, mid.z - p.z);

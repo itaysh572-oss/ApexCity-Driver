@@ -74,7 +74,7 @@ export class StreetRaces {
   /** A car of the rival's crew, painted in the crew colour, somewhere out of sight nearby. */
   spawnCrew(r: Rival): TrafficCar | null {
     const g = this.game;
-    const c = g.traffic?.spawnNear(150, 320, true, getCar(r.carId), r.color) ?? null;
+    const c = g.traffic?.spawnNear(150, 320, true, getCar(r.carId), r.color, true) ?? null;
     if (!c) return null;
     c.crew = r.rank;
     c.crewName = `${this.rng.pick(RACER_NAMES)}`;

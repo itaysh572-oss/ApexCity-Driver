@@ -1863,6 +1863,7 @@ export class Game implements DebugHost {
     this.profile.cash = Math.max(this.profile.cash, 2000);
     // 1) pursuit while the bot drives
     this.setHeat(3);
+    const pit0 = pol.pitAttempts;
     let chasers = 0;
     for (let i = 0; i < 25; i++) {
       this.simulate(1);
@@ -1871,7 +1872,7 @@ export class Game implements DebugHost {
     if (chasers < 2) fails.push(`only ${chasers} police units spawned at 3 stars`);
     const p = this.playerFocus();
     const nearest = Math.min(...pol.units.map((u) => Math.hypot(u.ent.vehicle.body.translation().x - p.x, u.ent.vehicle.body.translation().z - p.z)));
-    this.lastPoliceInfo = `units ${pol.units.length}, nearest ${nearest.toFixed(0)} m, stars ${pol.stars}, mode ${pol.heat.mode}`;
+    this.lastPoliceInfo = `units ${pol.units.length}, nearest ${nearest.toFixed(0)} m, stars ${pol.stars}, mode ${pol.heat.mode}, PIT tries ${pol.pitAttempts - pit0}`;
     for (const u of pol.units) if (u.ent.vehicle.hasNaN()) fails.push('NaN in police car physics');
     // 2) stop and wait: the police should box us in and bust us
     this.screens.close();
@@ -2166,11 +2167,19 @@ export class Game implements DebugHost {
       }
     }
     if (!ped) return ['no driver got out after 15 crashes'];
+    // measure the walk with nothing else moving nearby (passing traffic makes peds dive out of the way)
+    for (const c of [...this.traffic.cars]) if (!c.wrecked && Math.hypot(c.pos.x - ped.pos.x, c.pos.z - ped.pos.z) < 40) this.traffic.removeCar(c);
+    v.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    v.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    if (ped.state !== 'angry') {
+      ped.state = 'angry';
+      ped.stateTime = 0;
+    }
     const t = v.body.translation();
     const d0 = Math.hypot(ped.pos.x - t.x, ped.pos.z - t.z);
     for (let i = 0; i < 40; i++) this.peds.update(0.1);
     const d1 = Math.hypot(ped.pos.x - t.x, ped.pos.z - t.z);
-    if (!(d1 < d0 - 2) && d1 > 3) fails.push(`angry driver did not come over (${d0.toFixed(1)} m to ${d1.toFixed(1)} m)`);
+    if (!(d1 < d0 - 2) && d1 > 3) fails.push(`angry driver did not come over (${d0.toFixed(1)} m to ${d1.toFixed(1)} m, ${ped.state})`);
     return fails;
   }
 

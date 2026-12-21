@@ -420,11 +420,11 @@ function buildTemplate(def: CarDef): Template {
     const sx = Math.sign(wp.x);
     // a round wheel well (dark half-disc down to the sill) with a thin body-coloured lip around it
     const ar = r * 1.18;
-    const well = new THREE.CylinderGeometry(ar, ar, 0.06, 18, 1, false, 0, Math.PI);
+    const well = new THREE.CylinderGeometry(ar, ar, 0.06, 12, 1, false, 0, Math.PI);
     well.rotateZ(Math.PI / 2); // axis along x, the half-disc now spans the upper half
     well.translate(sx * (W / 2 - 0.01), 0.0, wp.z);
     trim.push(well);
-    const lip = new THREE.TorusGeometry(ar, B.flares ? 0.07 : 0.035, 6, 18, Math.PI);
+    const lip = new THREE.TorusGeometry(ar, B.flares ? 0.07 : 0.035, 4, 12, Math.PI);
     lip.rotateY(Math.PI / 2);
     lip.translate(sx * (W / 2 + (B.flares ? 0.04 : 0.015)), 0.0, wp.z);
     bodyParts.push(lip);
@@ -440,6 +440,40 @@ function buildTemplate(def: CarDef): Template {
     const s = new THREE.BoxGeometry(wheelWidth * 1.06, r * 0.12, r * 1.2);
     s.rotateX((i / 5) * Math.PI);
     rimParts.push(s);
+  }
+
+  // Small details that make a box read as a car: mirrors, door seams and handles, plates, exhausts
+  if (style !== 'bus') {
+    const doorMid = (zcf + zcr) / 2;
+    const fourDoor = style === 'sedan' || style === 'wagon' || style === 'suv' || style === 'limo' || style === 'hatch';
+    for (const sx of [1, -1]) {
+      const sideX = sx * (W / 2);
+      // mirror: housing in body colour on a short dark stalk, just behind the A-pillar base
+      {
+        bodyParts.push(box(0.09, 0.1, 0.16, sideX + sx * 0.1, beltY + 0.09, zcf - 0.14));
+        trim.push(box(0.12, 0.03, 0.05, sideX + sx * 0.04, beltY + 0.06, zcf - 0.14));
+      }
+      // door seams (thin dark lines) and chrome handles
+      const seamH = Math.max(0.2, beltY - bottom - 0.14);
+      const seamY = bottom + 0.1 + seamH / 2;
+      const seams = fourDoor ? [zcf - 0.03, doorMid, zcr + 0.12] : [zcf - 0.03, doorMid - (zcf - zcr) * 0.18];
+      if (style !== 'van') for (const z of seams) trim.push(box(0.012, seamH, 0.014, sideX + sx * 0.003, seamY, z));
+      const handles = fourDoor ? [doorMid + 0.12, zcr + 0.24] : [doorMid - (zcf - zcr) * 0.18 + 0.14];
+      for (const z of handles) chrome.push(box(0.025, 0.035, 0.17, sideX + sx * 0.006, beltY - 0.1, z));
+    }
+    // licence plates
+    chrome.push(box(0.5, 0.12, 0.02, 0, bottom + 0.22, zf + 0.02));
+    chrome.push(box(0.5, 0.12, 0.02, 0, Math.min(tailY - 0.3, bottom + 0.36), zr - 0.02));
+    // exhaust tips (none on electric cars)
+    if (def.sound !== 'ev') {
+      const tips = def.tags.includes('muscle') || def.tags.includes('super') || def.tags.includes('hyper') ? [-0.32, -0.25, 0.25, 0.32] : [-0.3];
+      for (const tx of tips) {
+        const c = new THREE.CylinderGeometry(0.045, 0.045, 0.14, 8, 1, true);
+        c.rotateX(Math.PI / 2);
+        c.translate(tx * W, bottom + 0.08, zr - 0.04);
+        chrome.push(c);
+      }
+    }
   }
 
   // Plan-view shaping: pull the corners of nose and tail in, and round the shoulder line, so the

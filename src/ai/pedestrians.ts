@@ -336,6 +336,8 @@ export class PedestrianSystem {
         break;
       case 'cheer':
         p.phase += dt * 8;
+        // wave at the player's car when it's close (race crowds, a taxi passenger flagging you down)
+        if (Math.hypot(pp.x - p.pos.x, pp.z - p.pos.z) < 40) p.yaw = turnTo(p.yaw, Math.atan2(pp.x - p.pos.x, pp.z - p.pos.z), dt * 3);
         if (p.stateTime > 8 && !p.hotspot) p.state = 'walk';
         break;
       case 'film':

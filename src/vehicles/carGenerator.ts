@@ -52,6 +52,9 @@ export function paintMaterial(color: string, finish: PaintFinish = 'metallic'): 
   if (finish === 'pearl') Object.assign(base, { metalness: 0.4, roughness: 0.2, iridescence: 0.6, sheen: 0.4 } as object);
   if (finish === 'chrome') Object.assign(base, { metalness: 1, roughness: 0.05, clearcoat: 0.3 });
   m = new THREE.MeshPhysicalMaterial(base);
+  // a faint self-light of the paint colour, raised at night so cars keep their colour in the dark
+  m.emissive = new THREE.Color(color);
+  m.emissiveIntensity = lastNight > 0 ? lastNight * 0.1 : 0;
   paintCache.set(key, m);
   return m;
 }
@@ -61,7 +64,10 @@ let lastNight = -1;
 export function setPaintNight(night: number): void {
   if (Math.abs(night - lastNight) < 0.01) return;
   lastNight = night;
-  for (const m of paintCache.values()) m.envMapIntensity = 1.2 + night * 7;
+  for (const m of paintCache.values()) {
+    m.envMapIntensity = 1.2 + night * 7;
+    m.emissiveIntensity = night * 0.1;
+  }
 }
 
 interface Template {

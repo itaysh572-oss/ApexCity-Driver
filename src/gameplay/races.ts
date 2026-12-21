@@ -212,23 +212,30 @@ export class RaceSession {
       }
     }
     const heading = (i: number) => Math.atan2(P[i + 1]!.x - P[i]!.x, P[i + 1]!.z - P[i]!.z);
+    // Grid slots are laid out along the route itself (two columns, rows 9 m apart, back row at the
+    // start line), so every car sits on the road even when the start is at a bend or a T-junction.
+    // Extrapolating straight back from the start used to drop cars inside buildings now and then.
+    const rows = Math.ceil((ev.opponents + 1) / 2);
+    const along = (dist: number) => {
+      let acc = 0;
+      for (let i = 0; i < P.length - 1; i++) {
+        const seg = Math.hypot(P[i + 1]!.x - P[i]!.x, P[i + 1]!.z - P[i]!.z);
+        if (acc + seg >= dist) {
+          const t = seg > 0 ? (dist - acc) / seg : 0;
+          return { x: P[i]!.x + (P[i + 1]!.x - P[i]!.x) * t, y: P[i]!.y + (P[i + 1]!.y - P[i]!.y) * t, z: P[i]!.z + (P[i + 1]!.z - P[i]!.z) * t, yaw: heading(i) };
+        }
+        acc += seg;
+      }
+      return { x: P[0]!.x, y: P[0]!.y, z: P[0]!.z, yaw: heading(0) };
+    };
     const slot = (k: number) => {
-      // two columns, rows every 9 m behind the start line
       const row = Math.floor(k / 2);
       const col = k % 2;
-      const idx = 0;
-      let back = row * 9 + 3;
-      // walk backwards along the route (or use the first segment direction)
-      const yaw = heading(0);
-      const fx = Math.sin(yaw);
-      const fz = Math.cos(yaw);
-      const rx = -fz;
-      const rz = fx;
-      const p0 = P[idx]!;
+      const a = along(2 + (rows - 1 - row) * 9);
+      const rx = -Math.cos(a.yaw);
+      const rz = Math.sin(a.yaw);
       const lateral = (col === 0 ? 1 : -1) * 2.0;
-      void back;
-      back = row * 9 + 4;
-      return { pos: new THREE.Vector3(p0.x - fx * back + rx * lateral, p0.y + 0.7, p0.z - fz * back + rz * lateral), yaw };
+      return { pos: new THREE.Vector3(a.x + rx * lateral, a.y + 0.7, a.z + rz * lateral), yaw: a.yaw };
     };
     const n = ev.opponents;
     const playerSlot = ev.type === 'drag' ? 0 : n; // player starts at the back (or side by side for drag)
@@ -250,8 +257,12 @@ export class RaceSession {
       driver.loop = this.laps > 1;
       driver.caution = 0.6;
       driver.obstacles = () => [...g.trafficObstacleList(), ...this.racerObstacles(ent), ...(g.police?.obstacleList() ?? [])];
+      // Recover a wedged racer out of sight; if it stays wedged (second time within 30 s), recover it anyway
+      let lastStuck = -1e9;
       driver.onHardStuck = (pt, nx) => {
-        if (!g.isVisible(new THREE.Vector3(pt.x, pt.y, pt.z))) ent.vehicle.reset(new THREE.Vector3(pt.x, pt.y + 0.8, pt.z), Math.atan2(nx.x - pt.x, nx.z - pt.z));
+        const again = this.time - lastStuck < 30;
+        lastStuck = this.time;
+        if (again || !g.isVisible(new THREE.Vector3(pt.x, pt.y, pt.z))) ent.vehicle.reset(new THREE.Vector3(pt.x, pt.y + 0.8, pt.z), Math.atan2(nx.x - pt.x, nx.z - pt.z));
       };
       const name = this.rival && k === 0 ? this.rival.name : opponentCar ? opponentCar.name : names[k % names.length]!;
       this.racers.push({ name, ent, driver, progress: 0, finishTime: null, level, isPlayer: false, lastIdx: 0, lap: 1 });

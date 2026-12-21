@@ -10,7 +10,7 @@ export const BALANCE = {
   maxRepLevel: 50,
 
   // Race payouts (scaled by PI class multiplier and position)
-  racePayout: { base: 450, perPiPoint: 1.1, positionMult: [1, 0.55, 0.3, 0.15, 0.05, 0, 0, 0] },
+  racePayout: { base: 900, perPiPoint: 2.2, positionMult: [1, 0.55, 0.3, 0.15, 0.05, 0, 0, 0] },
   raceRep: { base: 100, positionMult: [1, 0.6, 0.35, 0.2, 0.1, 0.05, 0, 0] },
   streetBetDefault: 250,
 

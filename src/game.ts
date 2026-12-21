@@ -21,7 +21,7 @@ import { StreetRaces, acceptChance } from './gameplay/streetRace';
 import { Breakables } from './gameplay/breakables';
 import { Billboards } from './gameplay/billboards';
 import { Events } from './gameplay/events';
-import { ghostStore } from './gameplay/ghost';
+import { ghostPose, ghostStore } from './gameplay/ghost';
 import { TouchControls, touchWanted } from './ui/touch';
 import { ApexController } from './gameplay/apexController';
 import { RIVALS } from './data/rivals';
@@ -1663,11 +1663,15 @@ export class Game implements DebugHost {
     if (!r2) return [...fails, 'second time trial could not start'];
     if (!r2.ghost) fails.push('no ghost on the second attempt');
     else {
-      const g0 = r2.ghost.root.position.clone();
       drive(10);
-      const moved = r2.ghost.root.position.distanceTo(g0);
-      if (moved < 30) fails.push(`ghost barely moved (${moved.toFixed(0)} m in 10 s)`);
-      this.lastTrialInfo = `ghost best ${r2.bestRun!.time.toFixed(1)} s, moved ${moved.toFixed(0)} m`;
+      const run = r2.bestRun!;
+      const want = ghostPose(run, Math.max(0, r2.time));
+      const at = r2.ghost.root.position;
+      const off = Math.hypot(at.x - want.x, at.z - want.z);
+      const span = Math.hypot(run.f[run.f.length - 4]! - run.f[0]!, run.f[run.f.length - 2]! - run.f[2]!);
+      if (off > 3) fails.push(`ghost is ${off.toFixed(1)} m away from its recording`);
+      if (span < 10) fails.push(`recorded run covers only ${span.toFixed(0)} m`);
+      this.lastTrialInfo = `ghost best ${run.time.toFixed(1)} s, run spans ${span.toFixed(0)} m, ghost on track (${off.toFixed(1)} m)`;
     }
     if (keep) return fails;
     this.endRace();

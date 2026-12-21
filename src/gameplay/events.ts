@@ -97,7 +97,7 @@ export class Events {
       }
       return;
     }
-    if (this.free() && this.t > this.nextOffer) this.makeOffer();
+    if (this.free() && this.t > this.nextOffer && !this.makeOffer()) this.nextOffer = this.t + 15; // nothing fits here: try again later
   }
 
   makeOffer(kind?: EventKind): Offer | null {
@@ -124,14 +124,18 @@ export class Events {
     } else {
       const city = g.city!.data;
       const start = nearestNode(city, p.x, p.z);
-      const path = randomRoute(city, start, 1100, () => this.rng.next());
-      const pts = densify(routePoints(city, path, (e) => rightLane(e)), 10);
-      if (pts.length < 40) return null;
-      const rings: THREE.Vector3[] = [];
+      let rings: THREE.Vector3[] = [];
       let len = 0;
-      for (let i = 1; i < pts.length; i++) {
-        len += Math.hypot(pts[i]!.x - pts[i - 1]!.x, pts[i]!.z - pts[i - 1]!.z);
-        if (len > 140 * (rings.length + 1) && rings.length < 7) rings.push(new THREE.Vector3(pts[i]!.x, pts[i]!.y, pts[i]!.z));
+      // a few tries: some starting points (dead ends, the canyon) give short routes
+      for (let attempt = 0; attempt < 5 && rings.length < 5; attempt++) {
+        const path = randomRoute(city, start, 1100, () => this.rng.next());
+        const pts = densify(routePoints(city, path, (e) => rightLane(e)), 10);
+        rings = [];
+        len = 0;
+        for (let i = 1; i < pts.length; i++) {
+          len += Math.hypot(pts[i]!.x - pts[i - 1]!.x, pts[i]!.z - pts[i - 1]!.z);
+          if (len > 140 * (rings.length + 1) && rings.length < 7) rings.push(new THREE.Vector3(pts[i]!.x, pts[i]!.y, pts[i]!.z));
+        }
       }
       if (rings.length < 5) return null;
       o = { kind: k, from: 'Juno Vasquez', title: 'Checkpoint rush', text: `${rings.length} rings through the streets near you. ${formatTime(rushTime(len))} on the clock. Show me.`, reward: 300 + rings.length * 120, expires: this.t + 25 };

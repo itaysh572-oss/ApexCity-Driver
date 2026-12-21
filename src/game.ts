@@ -1,7 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
-import { RouteDriver } from './ai/driver';
-import { findPath, nearestNode, rightLane, routePoints } from './ai/pathfinding';
+import { DEFAULT_SKILL, RouteDriver } from './ai/driver';
+import { densify, findPath, nearestNode, rightLane, routePoints } from './ai/pathfinding';
 import { TrafficSystem, type TrafficHost } from './ai/traffic';
 import { TrafficLights } from './ai/trafficLights';
 import { PedestrianSystem } from './ai/pedestrians';
@@ -2069,6 +2069,41 @@ export class Game implements DebugHost {
   }
   lastTouchInfo = '';
 
+  /** e2e: the bot drives through the canyon tunnel and over the bridge without hitting the walls. */
+  testStructures(): string[] {
+    const fails: string[] = [];
+    const st = this.city?.structures;
+    if (!st) return fails;
+    this.calmPolice();
+    const backup = this.autopilot;
+    const info: string[] = [];
+    for (const [name, frames] of [['tunnel', st.tunnelFrames], ['bridge', st.bridgeFrames]] as const) {
+      if (frames.length < 5) {
+        fails.push(`${name} has no geometry`);
+        continue;
+      }
+      const a = frames[0]!;
+      const b = frames[frames.length - 1]!;
+      // route: 40 m before the structure to 40 m after it
+      const pts = [a.p.clone().addScaledVector(a.dir, -40), ...frames.map((f) => f.p.clone()), b.p.clone().addScaledVector(b.dir, 40)].map((p) => ({ x: p.x, y: p.y, z: p.z }));
+      const d = new RouteDriver(densify(pts, 4), { ...DEFAULT_SKILL, maxSpeed: 18 });
+      const v = this.player.vehicle;
+      v.damage = 0;
+      v.reset(new THREE.Vector3(pts[0]!.x, pts[0]!.y + 0.8, pts[0]!.z), a.yaw);
+      this.autopilot = (dt) => d.update(dt, v);
+      let t = 0;
+      for (; t < 30 && !d.finished; t += 0.5) this.simulate(0.5);
+      const p = v.body.translation();
+      const left = Math.hypot(p.x - pts[pts.length - 1]!.x, p.z - pts[pts.length - 1]!.z);
+      if (!d.finished && left > 20) fails.push(`bot did not get through the ${name} (${left.toFixed(0)} m short after ${t.toFixed(0)} s)`);
+      info.push(`${name} ${t.toFixed(0)} s, damage ${v.damage.toFixed(0)}`);
+    }
+    this.autopilot = backup;
+    this.lastStructuresInfo = info.join(', ');
+    return fails;
+  }
+  lastStructuresInfo = '';
+
   /** e2e: challenge a traffic car to a street race and check that the opponent races. */
   testStreet(): string[] {
     this.calmPolice();
@@ -2084,14 +2119,20 @@ export class Game implements DebugHost {
     d.onHardStuck = (pt, nx) => this.player.vehicle.reset(new THREE.Vector3(pt.x, pt.y + 0.8, pt.z), Math.atan2(nx.x - pt.x, nx.z - pt.z));
     const backup = this.autopilot;
     this.autopilot = (dt) => d.update(dt, this.player.vehicle);
+    const trace: string[] = [];
     for (let i = 0; i < 25; i++) {
       this.simulate(1);
       this.race?.update(1);
+      const o = race.racers.find((r) => !r.isPlayer);
+      if (o?.ent) {
+        const t = o.ent.vehicle.body.translation();
+        trace.push(`${o.progress.toFixed(0)}m/${o.ent.vehicle.kmh.toFixed(0)}kmh/g${o.ent.vehicle.gear}@${t.x.toFixed(0)},${t.z.toFixed(0)}`);
+      }
     }
     this.autopilot = backup;
     const opp = race.racers.find((r) => !r.isPlayer);
     if (!opp) fails.push('street race has no opponent');
-    else if (opp.progress < 150) fails.push(`street racer made little progress (${opp.progress.toFixed(0)} m)`);
+    else if (opp.progress < 150) fails.push(`street racer made little progress (${opp.progress.toFixed(0)} m): ${trace.join(' ')}`);
     this.lastStreetInfo = race.racers.map((r) => `${r.name}:${r.progress.toFixed(0)}`).join(' ');
     this.endRace();
     this.calmPolice();
@@ -2155,7 +2196,7 @@ export class Game implements DebugHost {
   testInfo(): Record<string, unknown> {
     const failures = [...this.testFailures];
     if (this.maxSpeedSeen < 50) failures.push('player car never exceeded 50 km/h (max ' + this.maxSpeedSeen.toFixed(0) + ')');
-    return { maxKmh: Math.round(this.maxSpeedSeen), failures, drawCalls: this.renderer.info.render.calls, tris: this.renderer.info.render.triangles, race: this.lastRaceInfo, police: this.lastPoliceInfo, extras: this.lastExtrasInfo, events: this.lastEventsInfo, trial: this.lastTrialInfo, touch: this.lastTouchInfo, street: this.lastStreetInfo, audio: this.audio.ctx ? this.audio.ctx.state + ' radio ' + (this.audio.radio?.def?.name ?? 'off') : 'none', traffic: this.traffic?.stats, peds: this.peds?.peds.length, pedHits: this.peds?.stats.hits };
+    return { maxKmh: Math.round(this.maxSpeedSeen), failures, drawCalls: this.renderer.info.render.calls, tris: this.renderer.info.render.triangles, race: this.lastRaceInfo, police: this.lastPoliceInfo, extras: this.lastExtrasInfo, events: this.lastEventsInfo, trial: this.lastTrialInfo, touch: this.lastTouchInfo, structures: this.lastStructuresInfo, street: this.lastStreetInfo, audio: this.audio.ctx ? this.audio.ctx.state + ' radio ' + (this.audio.radio?.def?.name ?? 'off') : 'none', traffic: this.traffic?.stats, peds: this.peds?.peds.length, pedHits: this.peds?.stats.hits };
   }
   shotList(): string[] {
     return this.city ? ['street-day', 'downtown-day', 'downtown-night', 'harbor', 'canyon', 'beach-rain', 'hud', 'race-start', 'dealer', 'tuning', 'phone', 'rival', 'police', 'map', 'settings', 'menu', 'stunt'] : ['test-track'];

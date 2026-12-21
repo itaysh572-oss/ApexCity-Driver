@@ -95,7 +95,7 @@ GitHub Pages עדיין לא מופעל, ולכן הקישור לא עובד ע�
 | ![מלון על החוף עם מרפסות בכל קומה ופנטהאוז](docs/screenshots/beach-hotel.png) | ![שכונת הווילות מאחורי החוף](docs/screenshots/seaside-suburb.png) |
 | ![חישוקים עם שפה מבריקה וחישורים בולטים](docs/screenshots/rims.png) | ![קו הרקיע: מגדלים מתומנים, כתרים ומדרגות](docs/screenshots/skyline-variety.png) |
 | ![ארובות על גגות הרעפים, עצים ומשוכות בצבע עשיר יותר](docs/screenshots/roof-chimneys.png) | ![סוככים מפוספסים מעל המדרכה](docs/screenshots/awning-stripes.png) |
-| ![מכסה ביוב וטלאי אספלט בנתיב](docs/screenshots/road-manhole.png) | |
+| ![מכסה ביוב וטלאי אספלט בנתיב](docs/screenshots/road-manhole.png) | ![תחנת אוטובוס במרכז העיר](docs/screenshots/bus-shelter.png) |
 | ![נקודת ההתחלה הבוקר ב‑8:45](docs/screenshots/start-before.png) | ![נקודת ההתחלה עכשיו: מדרכה, עצי רחוב, ארובות וסוככים](docs/screenshots/start-after.png) |
 
 ## באגים ומגבלות ידועים

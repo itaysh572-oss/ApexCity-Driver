@@ -307,6 +307,7 @@ export class Props {
     const binMats: THREE.Matrix4[] = [];
     const doorMats: THREE.Matrix4[] = [];
     const rchimMats: THREE.Matrix4[] = [];
+    const stopMats: THREE.Matrix4[] = [];
     for (const ex of extras) {
       switch (ex.kind) {
         case 'container':
@@ -361,6 +362,9 @@ export class Props {
           break;
         case 'rollerdoor':
           doorMats.push(mat(ex.x, ex.y, ex.z, ex.yaw));
+          break;
+        case 'busstop':
+          stopMats.push(mat(ex.x, ex.y, ex.z, ex.yaw));
           break;
         case 'roofchimney':
           rchimMats.push(mat(ex.x, ex.y, ex.z, ex.yaw, ex.s));
@@ -429,6 +433,21 @@ export class Props {
     this.group.add(makeInstanced(bumpers, new THREE.MeshStandardMaterial({ color: 0xe0b020, roughness: 0.6 }), doorMats));
     const rchim = mergeAll([new THREE.BoxGeometry(0.7, 1.6, 0.55).translate(0, 0.8, 0), new THREE.BoxGeometry(0.82, 0.14, 0.67).translate(0, 1.6, 0), new THREE.CylinderGeometry(0.1, 0.1, 0.3, 6).translate(0.15, 1.82, 0)]);
     this.group.add(makeInstanced(rchim, new THREE.MeshStandardMaterial({ color: 0x8e4a3a, roughness: 0.9 }), rchimMats, undefined, true));
+    // Bus shelter, open towards local +z (the road): posts, roof, bench, glass back and side panels
+    const stopFrame = mergeAll([
+      new THREE.BoxGeometry(3.4, 0.1, 1.6).translate(0, 2.45, 0.1),
+      new THREE.BoxGeometry(0.08, 2.45, 0.08).translate(-1.65, 1.22, -0.6),
+      new THREE.BoxGeometry(0.08, 2.45, 0.08).translate(1.65, 1.22, -0.6),
+      new THREE.BoxGeometry(0.08, 2.45, 0.08).translate(-1.65, 1.22, 0.6),
+      new THREE.BoxGeometry(0.08, 2.45, 0.08).translate(1.65, 1.22, 0.6),
+      new THREE.BoxGeometry(2.4, 0.07, 0.4).translate(0, 0.48, -0.35),
+    ]);
+    this.group.add(makeInstanced(stopFrame, new THREE.MeshStandardMaterial({ color: 0x40464e, roughness: 0.5, metalness: 0.6 }), stopMats, undefined, true));
+    const stopGlass = mergeAll([
+      new THREE.BoxGeometry(3.3, 1.9, 0.03).translate(0, 1.25, -0.62),
+      new THREE.BoxGeometry(0.03, 1.9, 1.1).translate(-1.65, 1.25, -0.05),
+    ]);
+    this.group.add(makeInstanced(stopGlass, new THREE.MeshStandardMaterial({ color: 0x9fc4d8, roughness: 0.1, metalness: 0.2, transparent: true, opacity: 0.35, depthWrite: false }), stopMats));
     const mailbox = mergeAll([new THREE.BoxGeometry(0.08, 1.0, 0.08).translate(0, 0.5, 0), new THREE.BoxGeometry(0.28, 0.26, 0.5).translate(0, 1.1, 0)]);
     this.group.add(makeInstanced(mailbox, new THREE.MeshStandardMaterial({ color: 0x2b4b7a, roughness: 0.5, metalness: 0.3 }), mailMats));
   }

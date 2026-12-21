@@ -613,7 +613,7 @@ function chamfer(q: { x: number; z: number }[], k: number) {
 const AWNING_COLORS = [0xb5342c, 0x2f6b4f, 0x24527a, 0xd9a527, 0x7a3b6e, 0xe8e0d0, 0x3a3a3a];
 
 export interface ExtraProp {
-  kind: 'container' | 'tank' | 'chimney' | 'antenna' | 'ac' | 'tree' | 'palm' | 'crane' | 'helipad' | 'bench' | 'fountain' | 'awning' | 'watertower' | 'fence' | 'mailbox' | 'planter' | 'bin' | 'rollerdoor' | 'roofchimney';
+  kind: 'container' | 'tank' | 'chimney' | 'antenna' | 'ac' | 'tree' | 'palm' | 'crane' | 'helipad' | 'bench' | 'fountain' | 'awning' | 'watertower' | 'fence' | 'mailbox' | 'planter' | 'bin' | 'rollerdoor' | 'roofchimney' | 'busstop';
   /** awning / fence: width along the wall (m) */
   w?: number;
   x: number;
@@ -717,7 +717,11 @@ export function fillBlock(b: Block, bb: BuildingBuilder, extras: ExtraProp[]): v
         nx = -nx;
         nz = -nz;
       }
+      // a bus shelter facing the road on one side of most blocks, halfway along
+      const stopAt = i === b.seed % 4 && L > 50 ? L / 2 : -100;
+      if (stopAt > 0) extras.push({ kind: 'busstop', x: a.x + ux * stopAt + nx * 1.3, z: a.z + uz * stopAt + nz * 1.3, y: SLAB, yaw: Math.atan2(-nx, -nz), s: 1 });
       for (let t = 9; t < L - 9; t += 13) {
+        if (Math.abs(t - stopAt) < 5) continue;
         const kind = (Math.round(t / 13) + i) % 3 === 2 ? 'bin' : 'planter';
         extras.push({ kind, x: a.x + ux * t + nx * 0.8, z: a.z + uz * t + nz * 0.8, y: SLAB, yaw: Math.atan2(ux, uz), s: 1 });
       }
